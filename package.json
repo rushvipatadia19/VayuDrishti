@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "typecheck": "tsc --noEmit",
+    "lint": "echo \"No ESLint config installed yet (next lint removed in Next 16). Run npm run typecheck instead.\""
   },
   "dependencies": {
     "@supabase/supabase-js": "2.118.0",

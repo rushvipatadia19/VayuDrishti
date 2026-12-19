@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/lib/AuthContext';
-import { Navigation } from '@/components/ui/Navigation';
-import { VayuAssistant } from '@/components/chat/VayuAssistant';
+import { SiteShell } from '@/components/ui/SiteShell';
 
 export const metadata: Metadata = {
   title: 'VayuDrishti (वायुदृष्टि) · Environmental Intelligence & Statutory Compliance',
@@ -25,26 +24,9 @@ export default function RootLayout({
           crossOrigin=""
         />
       </head>
-      <body className="min-h-screen bg-[#f7f8f5] text-stone-900 font-sans antialiased selection:bg-emerald-200">
+      <body className="min-h-screen bg-[#1b412c] text-stone-100 font-sans antialiased selection:bg-[#d5e9a0] selection:text-[#123024]">
         <AuthProvider>
-          <div className="flex flex-col min-h-screen">
-            <Navigation />
-            <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 md:py-8">
-              {children}
-            </main>
-            <footer className="border-t border-stone-200 bg-stone-100 py-6 text-center text-xs text-stone-500">
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row justify-between items-center gap-2">
-                <div>
-                  VayuDrishti (वायुदृष्टि) · Environmental Incident Response & Decision Support System
-                </div>
-                <div>
-                  CPCB NAAQS 2009 Standards · OpenStreetMap · Press Information Bureau
-                </div>
-              </div>
-            </footer>
-            {/* Global Context-Aware Assistant */}
-            <VayuAssistant />
-          </div>
+          <SiteShell>{children}</SiteShell>
         </AuthProvider>
       </body>
     </html>
