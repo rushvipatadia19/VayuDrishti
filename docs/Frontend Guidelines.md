@@ -1,4 +1,3 @@
-# VayuDrishti — Remaining Documentation
 
 # 03. Frontend Guidelines
 
