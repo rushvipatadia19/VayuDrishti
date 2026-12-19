@@ -12,6 +12,7 @@ const BAND_COLORS: Record<AqiBucket, string> = {
   Poor: '#f97316',
   'Very Poor': '#ef4444',
   Severe: '#7f1d1d',
+  Unknown: '#9ca3af',
 };
 
 interface IndiaMapProps {

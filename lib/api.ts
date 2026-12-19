@@ -9,19 +9,21 @@ const supabaseKey =
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const base = process.env.NEXT_PUBLIC_BASE_URL ?? '';
-  let authHeader: Record<string, string> = {};
+let authHeader: Record<string, string> = {};
 
-  if (supabase) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session?.access_token) {
-      authHeader = { Authorization: `Bearer ${session.access_token}` };
-    }
+if (supabase) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (session?.access_token) {
+    authHeader = {
+      Authorization: `Bearer ${session.access_token}`,
+    };
   }
+}
 
-  const res = await fetch(`${base}${path}`, {
+const res = await fetch(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -29,8 +31,15 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  const json = await res.json();
-  if (!json.success) throw new Error(json.error ?? 'Request failed');
+  const text = await res.text();
+  let json: { success?: boolean; data?: T; error?: string };
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`Unexpected response from server (${res.status})`);
+  }
+  if (!res.ok || !json.success) {
+    throw new Error(json.error ?? `Request failed (${res.status})`);
+  }
   return json.data as T;
 }
-

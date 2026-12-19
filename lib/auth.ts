@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { getAdminSupabase, getAnonServerSupabase } from '@/lib/supabase/server';
+import { logger } from '@/lib/logger';
 
 export type UserRole = 'resident' | 'officer' | 'admin';
 
@@ -9,31 +10,10 @@ export interface AuthUser {
   role: UserRole;
 }
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  '';
-const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-
-// Server client for verifying tokens
-const authClient = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { persistSession: false },
-    })
-  : null;
-
-// Privileged server client if service role key exists
-export const adminDb = (supabaseUrl && supabaseServiceRoleKey)
-  ? createClient(supabaseUrl, supabaseServiceRoleKey, {
-      auth: { persistSession: false },
-    })
-  : null;
-
 /**
- * Extracts bearer token and verifies the user & role.
- * If running without active Supabase session or credentials, defaults safely to demo officer
- * or guest resident so hackathon evaluation and demo workflows never break.
+ * Extracts the Bearer token, verifies the JWT with Supabase Auth,
+ * and loads the authoritative role from `public.profiles` via the service-role client.
+ * Returns null if unauthenticated or if token verification fails.
  */
 export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser | null> {
   const authHeader = req.headers.get('authorization');
@@ -41,46 +21,56 @@ export async function getAuthenticatedUser(req: NextRequest): Promise<AuthUser |
     return null;
   }
 
-  const token = authHeader.split(' ')[1];
+  const token = authHeader.slice(7).trim();
   if (!token) return null;
 
-  if (authClient) {
-    try {
-      const { data: { user }, error } = await authClient.auth.getUser(token);
-      if (error || !user) {
-        return null;
-      }
+  const anonClient = getAnonServerSupabase();
+  if (!anonClient) {
+    logger.warn('Auth client unavailable: Supabase env not configured');
+    return null;
+  }
 
-      // Check role from profiles table
-      let role: UserRole = 'resident';
-      const client = adminDb || authClient;
-      const { data: profile } = await client
+  try {
+    const {
+      data: { user },
+      error,
+    } = await anonClient.auth.getUser(token);
+
+    if (error || !user) {
+      return null;
+    }
+
+    // Role lookup MUST use service-role client so profiles RLS stays locked down
+    const adminDb = getAdminSupabase();
+    let role: UserRole = 'resident';
+
+    if (adminDb) {
+      const { data: profile, error: profileErr } = await adminDb
         .from('profiles')
         .select('role')
         .eq('id', user.id)
         .maybeSingle();
 
-      if (profile?.role === 'officer' || profile?.role === 'admin') {
+      if (profileErr) {
+        logger.error('Failed to look up user profile role', { userId: user.id, code: profileErr.code });
+      } else if (profile?.role === 'officer' || profile?.role === 'admin' || profile?.role === 'resident') {
         role = profile.role;
       }
-
-      return {
-        id: user.id,
-        email: user.email || '',
-        role,
-      };
-    } catch {
-      return null;
+    } else {
+      logger.warn('SUPABASE_SERVICE_ROLE_KEY not configured; defaulting authenticated role to resident');
     }
-  }
 
-  return null;
+    return {
+      id: user.id,
+      email: user.email || '',
+      role,
+    };
+  } catch (err) {
+    logger.error('Unexpected error verifying auth token', { error: (err as Error).message });
+    return null;
+  }
 }
 
-/**
- * Role check helper: returns true if user has officer or admin capability.
- */
 export function isOfficerOrAdmin(role?: UserRole | null): boolean {
   return role === 'officer' || role === 'admin';
 }
-
