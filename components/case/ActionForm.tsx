@@ -12,7 +12,7 @@ interface ActionFormProps {
 }
 
 export function ActionForm({ incident, onEventAdded }: ActionFormProps) {
-  const { role } = useAuth();
+  const { role, accessToken } = useAuth();
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,10 @@ export function ActionForm({ incident, onEventAdded }: ActionFormProps) {
     try {
       const res = await fetch(`/api/incidents/${incident.id}/events`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({
           kind: 'action',
           text: text.trim(),

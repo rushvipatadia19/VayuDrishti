@@ -29,7 +29,7 @@ export function CaseView({
   initialResearch = null,
   readings: initialReadings,
 }: CaseViewProps) {
-  const { role } = useAuth();
+  const { role, accessToken } = useAuth();
   const [incident, setIncident] = useState<Incident>(initialIncident);
   const [events, setEvents] = useState<CaseEvent[]>(initialEvents);
   const [analysis, setAnalysis] = useState<Analysis | null>(initialAnalysis);
@@ -46,7 +46,10 @@ export function CaseView({
     try {
       const res = await fetch('/api/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ incidentId: incident.id }),
       });
       const json = await res.json();

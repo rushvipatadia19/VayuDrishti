@@ -10,7 +10,7 @@ import seedData from '@/data/seed.json';
 export async function POST(req: NextRequest) {
   // Authorization check: Officer or Admin required
   const user = await getAuthenticatedUser(req);
-  if (user && !isOfficerOrAdmin(user.role)) {
+  if (!user || !isOfficerOrAdmin(user.role)) {
     return fail('Forbidden: Only pollution control officers can execute statutory analysis', 403, 'FORBIDDEN');
   }
 

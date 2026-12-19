@@ -22,7 +22,7 @@ export async function PATCH(
 ) {
   // Authorization check: Officer or Admin required
   const user = await getAuthenticatedUser(req);
-  if (user && !isOfficerOrAdmin(user.role)) {
+  if (!user || !isOfficerOrAdmin(user.role)) {
     return fail('Forbidden: Only authorized officers can change case status', 403, 'FORBIDDEN');
   }
 
