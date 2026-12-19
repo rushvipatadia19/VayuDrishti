@@ -26,12 +26,18 @@ Next.js 16 (App Router), React 19, TypeScript strict, Tailwind CSS 3 (tokens in 
 15. Neutral wording in UI text: "potential concern", never blame a named facility.
 
 ## Ownership (only edit your folders)
-- Frontend (Diva): `components/`, `app/` pages.
+- Frontend: initial build and Stitch scaffold by Vaidehi; improved and extended by Diva and Shreya. `components/`, `app/` pages.
 - Backend and AI (Shreya): `app/api/`, `lib/db.ts`, `lib/analysis.ts`, `lib/ai.ts`, `lib/schemas.ts`, `lib/response.ts`, `data/ai-cache.json`.
-- Data (Rushvi): `data/seed.json`, seed and cache scripts, README.
-- Shared, change via Vaidehi only: `lib/types.ts`, `docs/`.
+- Data and repo setup (Rushvi): `data/seed.json`, seed and cache scripts, README, initial GitHub repository.
+- Documentation, research, and shared files (Vaidehi): `lib/types.ts`, `docs/`.
 
 ## How to work
 Small, specific tasks. After each task: run it (browser or curl), show how you tested it, list the files you changed. Never merge or commit code you have not run.
 
 ## Commands
+npm install
+npm run dev # http://localhost:3000
+npm run build
+npm audit
+
+Copy `.env.example` to `.env.local` and fill in the keys (see `docs/02_TRD.md` §3).
