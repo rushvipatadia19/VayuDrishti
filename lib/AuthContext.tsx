@@ -37,7 +37,7 @@ const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supaba
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [role, setRole] = useState<UserRole>('officer'); // Default to officer for immediate hackathon judge access
+  const [role, setRole] = useState<UserRole>('resident'); // Default to resident for immediate hackathon judge access
   const [loading, setLoading] = useState<boolean>(true);
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
