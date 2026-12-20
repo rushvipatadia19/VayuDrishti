@@ -168,7 +168,7 @@ function TrendChart({
 }
 
 export function DashboardView() {
-  const { user, role, isDemoSession, loading: authLoading } = useAuth();
+  const { user, role, loading: authLoading } = useAuth();
   const isOfficerOrAdmin = Boolean(user) && !authLoading && (role === 'officer' || role === 'admin');
 
   const [stations, setStations] = useState<StationSummary[]>([]);
@@ -189,10 +189,9 @@ export function DashboardView() {
   // Initial load: stations, public community summary, bulletins, and authenticated personal reports
   useEffect(() => {
     let active = true;
-    const personalPromise =
-      user && !isDemoSession
-        ? api<Incident[]>('/api/me/incidents').catch(() => [])
-        : Promise.resolve<Incident[]>([]);
+    const personalPromise = user
+      ? api<Incident[]>('/api/me/incidents').catch(() => [])
+      : Promise.resolve<Incident[]>([]);
 
     Promise.all([
       fetch('/api/stations').then((r) => r.json()).catch(() => null),

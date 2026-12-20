@@ -1,14 +1,19 @@
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { DbError, listStaffProfiles } from '@/lib/db';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { demoListStaff } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
   if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
+
+  if (user.isDemoSession) {
+    return ok(demoListStaff());
+  }
 
   try {
     const staff = await listStaffProfiles();

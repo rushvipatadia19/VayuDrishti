@@ -18,7 +18,7 @@ export const ENVIRONMENT_HOTSPOTS: EnvironmentHotspot[] = [
   {
     id: 'water',
     label: 'Water',
-    status: 'Planned',
+    status: 'Reporting available',
     summary: 'Unusual colour, surface foam, sheen, or strong chemical odour along shorelines.',
     whatToNotice: 'Discoloured discharge near drains, oily films, floating foam patches, or dead fish sightings.',
     helpfulEvidence: 'Location pin, photos showing discharge context, weather/tide notes, and exact time observed.',
@@ -30,7 +30,7 @@ export const ENVIRONMENT_HOTSPOTS: EnvironmentHotspot[] = [
   {
     id: 'noise',
     label: 'Noise',
-    status: 'Planned',
+    status: 'Reporting available',
     summary: 'Recurring high-decibel disturbances from traffic, machinery, or late-night construction.',
     whatToNotice: 'Duration, recurring daily hours, source direction, and whether it exceeds quiet-zone expectations.',
     helpfulEvidence: 'Time logs across multiple days, short location note, and optional decibel-meter screenshot (unverified).',
@@ -42,7 +42,7 @@ export const ENVIRONMENT_HOTSPOTS: EnvironmentHotspot[] = [
   {
     id: 'waste',
     label: 'Waste & Land',
-    status: 'Planned',
+    status: 'Reporting available',
     summary: 'Dumping, construction debris, and open burning visible along embankments and open plots.',
     whatToNotice: 'Uncollected rubble, illegal dumping piles, leachate seepage, or smouldering open waste.',
     helpfulEvidence: 'Clear context photo showing landmarks, exact shoreline pin, and whether burning/smoke is occurring.',

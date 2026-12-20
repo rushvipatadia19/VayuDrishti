@@ -5,18 +5,22 @@ import {
   createIncident,
   getStation,
   listPublicIncidents,
+  toPublicIncidentSummary,
 } from '@/lib/db';
 import { CreateIncidentSchema } from '@/lib/schemas';
-import { getAuthenticatedUser } from '@/lib/auth';
+import { getAuthenticatedUser, getDemoOrAuthUser } from '@/lib/auth';
+import { getDemoUserFromRequest } from '@/lib/demo/auth';
+import { demoCreateIncident, getDemoWorkspace } from '@/lib/demo/store';
 
-/**
- * GET /api/incidents
- * Intentionally public community listing — returns ONLY sanitized PublicIncidentSummary[]
- * (no reporterId, no assignedOfficerId, no precise coordinates, no private narrative or photos).
- * Personal reports live at GET /api/me/incidents.
- * Staff operational queue lives at GET /api/officer/incidents.
- */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const demoUser = getDemoUserFromRequest(req);
+  if (demoUser) {
+    // 25 privacy-safe community summaries derived directly from the shared 40 demo incidents
+    const ws = getDemoWorkspace();
+    const summaries = ws.incidents.slice(0, 25).map(toPublicIncidentSummary);
+    return ok(summaries);
+  }
+
   try {
     const publicItems = await listPublicIncidents();
     return ok(publicItems);
@@ -28,18 +32,16 @@ export async function GET() {
   }
 }
 
-/**
- * POST /api/incidents
- * Shared intake for residents, officers, and intentional guests.
- * - If an Authorization header is supplied, it MUST be valid (never silently downgrade invalid tokens to guest).
- * - Derives reporterId strictly on the server from the verified session.
- * - Allows non-air reports and unmetered air observations without stationId or pollutant.
- */
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
+  const demoUser = getDemoUserFromRequest(req);
   let reporterId: string | null = null;
+  let isDemo = false;
 
-  if (authHeader) {
+  if (demoUser && !authHeader) {
+    reporterId = demoUser.id;
+    isDemo = true;
+  } else if (authHeader) {
     const user = await getAuthenticatedUser(req);
     if (!user) {
       return fail(
@@ -49,6 +51,12 @@ export async function POST(req: NextRequest) {
       );
     }
     reporterId = user.id;
+  } else {
+    const anyUser = await getDemoOrAuthUser(req);
+    if (anyUser?.isDemoSession) {
+      reporterId = anyUser.id;
+      isDemo = true;
+    }
   }
 
   let body: unknown;
@@ -62,6 +70,14 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0]?.message || 'Invalid input';
     return fail(firstIssue, 400, 'VALIDATION');
+  }
+
+  if (isDemo && reporterId) {
+    const created = demoCreateIncident({
+      ...parsed.data,
+      reporterId,
+    });
+    return ok(created, 'Created in isolated demo workspace', 201);
   }
 
   if (parsed.data.stationId) {

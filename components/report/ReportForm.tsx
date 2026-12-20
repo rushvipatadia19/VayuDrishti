@@ -275,6 +275,15 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             type="button"
             variant="secondary"
             onClick={() => {
+              void navigator.clipboard?.writeText(receipt.id).catch(() => null);
+            }}
+          >
+            Copy reference ID
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
               setReceipt(null);
               setTitle('');
               setTitleEdited(false);

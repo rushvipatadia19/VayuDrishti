@@ -5,11 +5,13 @@ import { DbError, createAnalysis, getIncident, getReadings, getStation } from '@
 import { runAnalysis } from '@/lib/analysis';
 import { explain, ExplainFacts } from '@/lib/ai';
 import { AnalyzeSchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
 import { getStandardForPollutant, getStandardsForCategory } from '@/lib/standards';
+import { demoGetIncident, demoGetReadings, demoSaveAnalysis } from '@/lib/demo/store';
+import type { Analysis } from '@/lib/types';
 
 export async function POST(req: NextRequest) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
@@ -30,7 +32,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const incidentData = await getIncident(parsed.data.incidentId);
+    const incidentData = user.isDemoSession
+      ? demoGetIncident(parsed.data.incidentId)
+      : await getIncident(parsed.data.incidentId);
+
     if (!incidentData) {
       return fail('Not found', 404, 'NOT_FOUND');
     }
@@ -39,11 +44,12 @@ export async function POST(req: NextRequest) {
     const isAir = incident.category === 'air';
     const readings =
       isAir && incident.stationId && incident.pollutant
-        ? await getReadings(incident.stationId, incident.pollutant, 30)
+        ? user.isDemoSession
+          ? demoGetReadings(incident.stationId, incident.pollutant, 30)
+          : await getReadings(incident.stationId, incident.pollutant, 30)
         : [];
-    const station = incident.stationId ? await getStation(incident.stationId) : null;
+    const station = !user.isDemoSession && incident.stationId ? await getStation(incident.stationId) : null;
 
-    // Single versioned standards registry (never seed.json or EcoSignal demo limits)
     const standardObj =
       isAir && incident.pollutant
         ? getStandardForPollutant(incident.pollutant)
@@ -67,7 +73,7 @@ export async function POST(req: NextRequest) {
     const fingerprint = createHash('sha256')
       .update(
         JSON.stringify({
-          v: '2.0',
+          v: '2.1',
           incidentId: incident.id,
           category: incident.category,
           pollutant: incident.pollutant,
@@ -94,6 +100,12 @@ export async function POST(req: NextRequest) {
     } else if (mathResult.threshold.comparisonStatus === 'insufficient_comparable_data' && mathResult.threshold.observed === null) {
       explanation = `No numeric reading or compatible baseline station data is attached to this air complaint. Screening cannot establish a concentration or threshold comparison until verified data is collected.`;
       nextStep = 'Conduct a field check or attach a comparable 24-hour averaged monitoring reading.';
+    } else if (user.isDemoSession) {
+      // Demo mode uses strictly deterministic explanations — zero paid external API calls
+      explanation = `${mathResult.threshold.comparisonReason} Demonstration screening uses deterministic code rules without invoking external paid LLM services.`;
+      nextStep = mathResult.isAnomaly
+        ? 'Inspect the corridor source and verify portable monitor calibration before issuing any formal notice.'
+        : 'Continue routine follow-up checks and confirm averaging-window comparability.';
     } else {
       const explainFacts: ExplainFacts = {
         pollutant: incident.pollutant,
@@ -118,38 +130,47 @@ export async function POST(req: NextRequest) {
       extraUnknowns = aiRes.result.unknowns;
     }
 
-    const savedAnalysis = await createAnalysis(
-      incident.id,
-      {
-        incidentId: incident.id,
-        isAnomaly: mathResult.isAnomaly,
-        zScore: mathResult.zScore,
-        forecast: mathResult.forecast,
-        forecastKind: mathResult.forecastKind,
-        forecastReason: mathResult.forecastReason,
-        threshold: mathResult.threshold,
-        standardRef: {
-          id: standardObj.id,
-          name: standardObj.name,
-          clause: standardObj.clause,
-          excerpt: standardObj.excerpt,
-          version: standardObj.version,
-          sourceUrl: standardObj.sourceUrl,
-          bindingType: standardObj.bindingType,
-        },
-        currentAqi: mathResult.currentAqi,
-        aqiBucket: mathResult.aqiBucket,
-        dataQuality: mathResult.dataQuality,
-        unknowns: [...mathResult.unknowns, ...extraUnknowns],
-        explanation,
-        nextStep,
-        cacheHit,
-        fallback,
-        fingerprint,
+    const analysisInput: Omit<Analysis, 'id' | 'createdAt'> = {
+      incidentId: incident.id,
+      isAnomaly: mathResult.isAnomaly,
+      zScore: mathResult.zScore,
+      forecast: mathResult.forecast,
+      forecastKind: mathResult.forecastKind,
+      forecastReason: mathResult.forecastReason,
+      threshold: mathResult.threshold,
+      standardRef: {
+        id: standardObj.id,
+        name: standardObj.name,
+        clause: standardObj.clause,
+        excerpt: standardObj.excerpt,
+        version: standardObj.version,
+        sourceUrl: standardObj.sourceUrl,
+        bindingType: standardObj.bindingType,
       },
-      { id: user.id, role: user.role }
-    );
+      currentAqi: mathResult.currentAqi,
+      aqiBucket: mathResult.aqiBucket,
+      dataQuality: mathResult.dataQuality,
+      unknowns: [...mathResult.unknowns, ...extraUnknowns],
+      explanation,
+      nextStep,
+      cacheHit,
+      fallback,
+      fingerprint,
+    };
 
+    if (user.isDemoSession) {
+      const savedDemo = demoSaveAnalysis({
+        ...analysisInput,
+        id: `demo-an-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      });
+      return ok(savedDemo);
+    }
+
+    const savedAnalysis = await createAnalysis(incident.id, analysisInput, {
+      id: user.id,
+      role: user.role,
+    });
     return ok(savedAnalysis);
   } catch (err) {
     if (err instanceof DbError) {

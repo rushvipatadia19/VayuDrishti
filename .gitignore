@@ -19,3 +19,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Isolated local demo datastore (never commit runtime state)
+.demo-store/
+

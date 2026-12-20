@@ -97,7 +97,7 @@ export const ReadingsQuerySchema = z.object({
 });
 
 export const OfficerQueueQuerySchema = z.object({
-  tab: z.enum(['all', 'active', 'needs_action', 'monitoring', 'closed']).default('all'),
+  tab: z.enum(['all', 'active', 'needs_action', 'overdue', 'monitoring', 'closed']).default('all'),
   category: z.enum(['all', 'air', 'waste', 'noise', 'water']).default('all'),
   assigned: z.enum(['all', 'me', 'unassigned']).default('all'),
   sort: z.enum(['priority', 'newest']).default('priority'),

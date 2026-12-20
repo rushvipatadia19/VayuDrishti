@@ -33,7 +33,7 @@ function Icon({ d }: { d: string }) {
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, role, authState, isDemoSession, loading, signOut } = useAuth();
+  const { user, displayName: ctxName, role, authState, isDemoSession, loading, signOut } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -54,9 +54,9 @@ export function Sidebar() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawerOpen, notifOpen]);
 
-  // Fetch scoped notifications when signed in with real token
+  // Fetch scoped notifications for real or isolated demo accounts
   useEffect(() => {
-    if (!user || isDemoSession || authState !== 'verified') {
+    if (!user || authState !== 'verified') {
       setNotifications([]);
       setUnreadCount(0);
       return;
@@ -72,7 +72,20 @@ export function Sidebar() {
     return () => {
       active = false;
     };
-  }, [user, isDemoSession, authState, pathname]);
+  }, [user, authState, pathname]);
+
+  async function markOneRead(id: string) {
+    try {
+      const res = await api<{ items?: NotificationItem[]; unreadCount?: number }>('/api/notifications', {
+        method: 'PATCH',
+        body: JSON.stringify({ ids: [id] }),
+      });
+      if (Array.isArray(res.items)) setNotifications(res.items);
+      if (typeof res.unreadCount === 'number') setUnreadCount(res.unreadCount);
+    } catch {
+      // keep existing state when server write fails
+    }
+  }
 
   async function markAllRead() {
     try {
@@ -180,7 +193,7 @@ export function Sidebar() {
         },
       ];
 
-  const displayName = user?.email ? user.email.split('@')[0] : 'Guest';
+  const displayName = ctxName || (user?.email ? user.email.split('@')[0] : 'Guest');
   const initials = displayName.slice(0, 2).toUpperCase();
 
   const renderLinks = (items: NavItem[], onNavigate?: () => void) =>
@@ -247,7 +260,7 @@ export function Sidebar() {
           </nav>
 
           {/* Notifications Trigger */}
-          {user && !isDemoSession && (
+          {user && (
             <button
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
@@ -288,6 +301,7 @@ export function Sidebar() {
                 key={n.id}
                 href={`/cases/${encodeURIComponent(n.incidentId)}`}
                 onClick={() => {
+                  if (!n.read) void markOneRead(n.id);
                   setNotifOpen(false);
                   onNavigate?.();
                 }}

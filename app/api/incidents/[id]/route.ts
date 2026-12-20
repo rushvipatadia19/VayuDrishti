@@ -12,23 +12,50 @@ import {
   updateIncidentFields,
 } from '@/lib/db';
 import { PatchIncidentSchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { demoGetIncident, demoGetReadings, demoUpdateIncident } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * GET /api/incidents/[id]
- * Viewer-scoped response:
- * - Officer / Admin: full case, all events (incl. internal notes), analysis, research, readings, tasks, evidence.
- * - Owning Resident: own case, resident-visible events only, analysis, readings, evidence (no internal notes/research drafts).
- * - Guest / Other resident: strictly sanitized PublicTrackSummary (no private narrative, coords, photos, or internal notes).
- */
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
+
+  // Isolated Demo Realm
+  if (user?.isDemoSession) {
+    const demoRes = demoGetIncident(id);
+    if (!demoRes) return fail('Not found', 404, 'NOT_FOUND');
+
+    const isStaff = isOfficerOrAdmin(user.role);
+    const isOwner = demoRes.incident.reporterId === user.id;
+    if (!isStaff && !isOwner) {
+      return ok({
+        viewerScope: 'public' as const,
+        track: toPublicTrackSummary(demoRes.incident, demoRes.events),
+      });
+    }
+
+    const readings =
+      demoRes.incident.category === 'air' && demoRes.incident.stationId && demoRes.incident.pollutant
+        ? demoGetReadings(demoRes.incident.stationId, demoRes.incident.pollutant, 30)
+        : [];
+
+    return ok({
+      viewerScope: isStaff ? ('officer' as const) : ('owner' as const),
+      incident: demoRes.incident,
+      events: filterEventsForViewer(demoRes.events, isStaff),
+      analysis: demoRes.analysis,
+      research: null,
+      readings,
+      tasks: isStaff ? demoRes.tasks : [],
+      tasksSchemaReady: true,
+      evidence: [],
+      evidenceSchemaReady: true,
+    });
+  }
 
   try {
     const result = await getIncident(id);
@@ -39,7 +66,6 @@ export async function GET(
     const isStaff = Boolean(user && isOfficerOrAdmin(user.role));
     const isOwner = Boolean(user && result.incident.reporterId && result.incident.reporterId === user.id);
 
-    // Unauthenticated or non-owner resident -> safe public tracking view only!
     if (!isStaff && !isOwner) {
       return ok({
         viewerScope: 'public' as const,
@@ -80,7 +106,7 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
@@ -99,6 +125,14 @@ export async function PATCH(
   const parsed = PatchIncidentSchema.safeParse(body);
   if (!parsed.success) {
     return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
+  }
+
+  if (user.isDemoSession) {
+    const res = demoUpdateIncident(id, parsed.data, user.id);
+    if ('error' in res) {
+      return fail(res.error, res.status, res.code);
+    }
+    return ok(res);
   }
 
   try {

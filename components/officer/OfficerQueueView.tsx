@@ -10,7 +10,7 @@ import { formatDateOnly } from '@/lib/format';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
-type TabKey = 'all' | 'active' | 'needs_action' | 'monitoring' | 'closed';
+type TabKey = 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
 
 interface EnrichedIncident extends Incident {
   priority: PriorityAssessment;
@@ -63,19 +63,6 @@ export function OfficerQueueView() {
   }, [tab, category, assigned, sort, query, page, router]);
 
   const fetchQueue = () => {
-    if (isDemoSession) {
-      setData({
-        items: [],
-        counts: { all: 0, active: 0, needsAction: 0, unassigned: 0, overdue: 0, monitoring: 0, closed: 0 },
-        total: 0,
-        page: 1,
-        pageSize: 20,
-        tasksSchemaReady: true,
-      });
-      setLoading(false);
-      setError(null);
-      return;
-    }
     setLoading(true);
     setError(null);
     const sp = new URLSearchParams({
@@ -102,6 +89,7 @@ export function OfficerQueueView() {
     { key: 'all', label: 'All', count: data?.counts.all },
     { key: 'active', label: 'Active', count: data?.counts.active },
     { key: 'needs_action', label: 'Needs action', count: data?.counts.needsAction },
+    { key: 'overdue', label: 'Overdue', count: data?.counts.overdue },
     { key: 'monitoring', label: 'Monitoring', count: data?.counts.monitoring },
     { key: 'closed', label: 'Closed', count: data?.counts.closed },
   ];
@@ -134,12 +122,6 @@ export function OfficerQueueView() {
           + New report
         </Link>
       </div>
-
-      {isDemoSession && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
-          <strong>Demo Officer Preview:</strong> Protected case records and status actions require a verified officer Supabase sign-in.
-        </div>
-      )}
 
       <section className="rounded-[22px] bg-white border border-[#DCE7DF] shadow-xs overflow-hidden">
         {/* Tabs */}

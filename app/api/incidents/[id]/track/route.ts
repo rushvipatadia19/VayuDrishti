@@ -1,19 +1,29 @@
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { DbError, getIncident, toPublicTrackSummary } from '@/lib/db';
+import { getDemoUserFromRequest } from '@/lib/demo/auth';
+import { demoGetIncident } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * GET /api/incidents/[id]/track
- * Public-safe complaint progress lookup by reference ID.
- * Never returns reporter ID, exact coordinates, private narrative, photos, or internal notes.
- */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+
+  // Check demo workspace first for demo-case-* IDs or active demo sessions
+  const demoUser = getDemoUserFromRequest(req);
+  if (demoUser || id.startsWith('demo-case-')) {
+    const demoRes = demoGetIncident(id);
+    if (demoRes) {
+      return ok(toPublicTrackSummary(demoRes.incident, demoRes.events));
+    }
+    if (demoUser) {
+      return fail('No complaint found matching that reference ID.', 404, 'NOT_FOUND');
+    }
+  }
+
   try {
     const result = await getIncident(id);
     if (!result) {

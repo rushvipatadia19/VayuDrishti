@@ -2,16 +2,13 @@ import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { DbError, listOfficerQueue } from '@/lib/db';
 import { OfficerQueueQuerySchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { demoListOfficerQueue } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * GET /api/officer/incidents
- * Verified officer/admin operational queue with full-dataset counts, filters, priority ordering & pagination.
- */
 export async function GET(req: NextRequest) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in.', 401, 'UNAUTHORIZED');
   }
@@ -32,6 +29,10 @@ export async function GET(req: NextRequest) {
 
   if (!parsed.success) {
     return fail('Invalid queue query parameters.', 400, 'VALIDATION');
+  }
+
+  if (user.isDemoSession) {
+    return ok(demoListOfficerQueue({ viewerId: user.id, ...parsed.data }));
   }
 
   try {

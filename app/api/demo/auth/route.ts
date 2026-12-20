@@ -1,0 +1,61 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import {
+  authenticateDemoCredentials,
+  createDemoCookieValue,
+  getDemoUserFromRequest,
+} from '@/lib/demo/auth';
+import { DEMO_COOKIE_NAME } from '@/lib/demo/constants';
+import { ok, fail } from '@/lib/response';
+
+const DemoLoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+export async function GET(req: NextRequest) {
+  const user = getDemoUserFromRequest(req);
+  if (!user) return fail('No active demo session.', 401, 'UNAUTHORIZED');
+  return ok(user);
+}
+
+export async function POST(req: NextRequest) {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return fail('Invalid JSON body.', 400, 'VALIDATION');
+  }
+
+  const parsed = DemoLoginSchema.safeParse(body);
+  if (!parsed.success) {
+    return fail('Enter valid demo email and password.', 400, 'VALIDATION');
+  }
+
+  const demoUser = authenticateDemoCredentials(parsed.data.email, parsed.data.password);
+  if (!demoUser) {
+    return fail('Invalid demo credentials.', 401, 'INVALID_CREDENTIALS');
+  }
+
+  const cookieVal = createDemoCookieValue(demoUser);
+  const res = NextResponse.json({ success: true, data: demoUser }, { status: 200 });
+  res.cookies.set(DEMO_COOKIE_NAME, cookieVal, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 60 * 60 * 12,
+  });
+  return res;
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ success: true, data: { signedOut: true } });
+  res.cookies.set(DEMO_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  });
+  return res;
+}

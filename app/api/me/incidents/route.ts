@@ -1,18 +1,19 @@
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { DbError, listReporterIncidents } from '@/lib/db';
-import { getAuthenticatedUser } from '@/lib/auth';
+import { getDemoOrAuthUser } from '@/lib/auth';
+import { demoListReporterIncidents } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * GET /api/me/incidents
- * Returns only incidents owned by the verified authenticated user.
- */
 export async function GET(req: NextRequest) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Authentication required to view your reports.', 401, 'UNAUTHORIZED');
+  }
+
+  if (user.isDemoSession) {
+    return ok(demoListReporterIncidents(user.id));
   }
 
   try {

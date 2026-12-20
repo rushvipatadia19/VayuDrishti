@@ -51,19 +51,8 @@ export function OfficerOverview() {
   const loadData = () => {
     setLoading(true);
     setError(null);
-    const queuePromise: Promise<QueuePayload> = isDemoSession
-      ? Promise.resolve({
-          items: [],
-          counts: { all: 0, active: 0, needsAction: 0, unassigned: 0, overdue: 0, monitoring: 0, closed: 0 },
-          total: 0,
-          page: 1,
-          pageSize: 6,
-          tasksSchemaReady: true,
-        })
-      : api<QueuePayload>('/api/officer/incidents?tab=active&sort=priority&pageSize=6');
-
     Promise.all([
-      queuePromise,
+      api<QueuePayload>('/api/officer/incidents?tab=active&sort=priority&pageSize=6'),
       fetch('/api/stations')
         .then((r) => r.json())
         .then((j) => (j?.success && Array.isArray(j.data) ? (j.data as StationSummary[]) : []))
@@ -109,7 +98,7 @@ export function OfficerOverview() {
     { label: 'Needs action', value: counts.needsAction, href: '/cases?tab=needs_action', tone: 'text-rose-700', hint: 'Urgent or awaiting triage' },
     { label: 'Active cases', value: counts.active, href: '/cases?tab=active', tone: 'text-[#103C32]', hint: 'Open through action taken' },
     { label: 'Unassigned', value: counts.unassigned, href: '/cases?assigned=unassigned', tone: 'text-amber-800', hint: 'No owner assigned yet' },
-    { label: 'Overdue tasks', value: counts.overdue, href: '/cases?tab=needs_action', tone: 'text-rose-800', hint: 'Past due corrective work' },
+    { label: 'Overdue tasks', value: counts.overdue, href: '/cases?tab=overdue', tone: 'text-rose-800', hint: 'Past due corrective work' },
     { label: 'Monitoring', value: counts.monitoring, href: '/cases?tab=monitoring', tone: 'text-[#087C68]', hint: 'Follow-up scheduled' },
   ];
 
@@ -143,12 +132,6 @@ export function OfficerOverview() {
           </Link>
         </div>
       </section>
-
-      {isDemoSession && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
-          <strong>Demo Officer Preview:</strong> Protected queue data and case actions require a verified officer Supabase sign-in. Public station coordinates, Monitoring, and the Compliance Library remain browsable.
-        </div>
-      )}
 
       {!isDemoSession && !queue.tasksSchemaReady && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">

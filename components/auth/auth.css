@@ -1,0 +1,115 @@
+/* Editorial authentication page styles matching the approved VayuDrishti reference. */
+
+.vayu-auth-shell {
+  background-color: #f8efe4;
+  color: #172e25;
+  font-family: var(--font-dm-sans), 'DM Sans', system-ui, sans-serif;
+}
+
+.vayu-auth-serif {
+  font-family: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.vayu-auth-italic {
+  font-family: var(--font-cormorant), 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+}
+
+.vayu-auth-input {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #a39f91;
+  border-radius: 0;
+  padding: 0.65rem 0;
+  font-size: 0.95rem;
+  color: #172e25;
+  transition: border-color 200ms ease;
+}
+
+.vayu-auth-input::placeholder {
+  color: #8b8679;
+}
+
+.vayu-auth-input:focus {
+  outline: none;
+  border-bottom-color: #0b4939;
+  box-shadow: 0 1px 0 0 #0b4939;
+}
+
+.vayu-auth-btn {
+  background-color: #0b4939;
+  color: #f8efe4;
+  border-radius: 9999px;
+  padding: 0.85rem 1.5rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+  transition: background-color 200ms ease;
+}
+
+.vayu-auth-btn:hover:not(:disabled) {
+  background-color: #08382c;
+}
+
+.vayu-auth-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vayu-auth-arrow {
+  display: inline-block;
+  transition: transform 200ms ease;
+}
+
+.vayu-auth-btn:hover:not(:disabled) .vayu-auth-arrow {
+  transform: translateX(4px);
+}
+
+@keyframes vayu-mist-drift {
+  0% {
+    transform: translate3d(-1.5%, 0, 0);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(1.5%, -0.8%, 0);
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate3d(-1.5%, 0, 0);
+    opacity: 0.22;
+  }
+}
+
+.vayu-auth-mist {
+  animation: vayu-mist-drift 18s ease-in-out infinite;
+}
+
+@keyframes vayu-form-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vayu-auth-enter {
+  animation: vayu-form-enter 420ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vayu-auth-mist,
+  .vayu-auth-enter {
+    animation: none !important;
+  }
+  .vayu-auth-arrow,
+  .vayu-auth-input,
+  .vayu-auth-btn {
+    transition: none !important;
+  }
+}

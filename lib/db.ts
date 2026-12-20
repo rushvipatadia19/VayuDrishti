@@ -499,7 +499,7 @@ export async function listReporterIncidents(reporterId: string): Promise<Inciden
 
 export async function listOfficerQueue(params: {
   viewerId: string;
-  tab: 'all' | 'active' | 'needs_action' | 'monitoring' | 'closed';
+  tab: 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
   category: 'all' | IncidentCategory;
   assigned: 'all' | 'me' | 'unassigned';
   sort: 'priority' | 'newest';
@@ -560,6 +560,7 @@ export async function listOfficerQueue(params: {
   const filtered = enriched.filter((inc) => {
     if (params.tab === 'active' && inc.status === 'closed') return false;
     if (params.tab === 'needs_action' && !(inc.status !== 'closed' && (inc.priority.tier === 'urgent' || inc.priority.tier === 'needs_review'))) return false;
+    if (params.tab === 'overdue' && !(inc.status !== 'closed' && inc.priority.hasOverdueTask)) return false;
     if (params.tab === 'monitoring' && !(inc.status !== 'closed' && Boolean(inc.monitoringRequired))) return false;
     if (params.tab === 'closed' && inc.status !== 'closed') return false;
 
@@ -689,47 +690,49 @@ export async function createIncident(data: CreateIncidentInput): Promise<Inciden
   const latitude = data.lat !== undefined && data.lat !== null ? data.lat : station?.lat ?? null;
   const longitude = data.lng !== undefined && data.lng !== null ? data.lng : station?.lng ?? null;
 
-  const basePayload: Record<string, unknown> = {
+  // Strict non-air separation: keep legacy reported_value / pollutant NULL on non-air rows
+  // so legacy CHECK (reported_value IS NULL OR pollutant IS NOT NULL) is never violated!
+  const isAir = data.category === 'air';
+  const payload: Record<string, unknown> = {
     title: data.title,
     description: data.description || null,
-    pollutant: data.category === 'air' ? (data.pollutant ?? null) : null,
-    reported_value: data.reportedValue ?? null,
+    category: data.category,
+    pollutant: isAir ? (data.pollutant ?? null) : null,
+    reported_value: isAir ? (data.reportedValue ?? null) : null,
     station_id: data.stationId ?? null,
     location_name: data.locationName,
     lat: latitude,
     lng: longitude,
     image_url: data.imageUrl || null,
     status: 'open' as CaseStatus,
-    created_at: now,
-  };
-
-  // Extended post-002 columns (automatically stripped gracefully if schema hasn't run 002 yet)
-  const extendedPayload: Record<string, unknown> = {
-    ...basePayload,
-    category: data.category,
     reporter_id: data.reporterId ?? null,
     observed_at: data.observedAt || null,
     observation_types: data.observationTypes ?? [],
     measurement_source: data.measurementSource || null,
     averaging_period: data.averagingPeriod || null,
+    created_at: now,
   };
 
-  let res = await db.from('incidents').insert(extendedPayload).select('*').single();
+  const res = await db.from('incidents').insert(payload).select('*').single();
 
-  if (res.error && isColumnMissingError(res.error)) {
-    logger.warn('Extended incident columns missing; retrying with base schema (run migration 002)', {
-      code: res.error.code,
-    });
-    res = await db.from('incidents').insert(basePayload).select('*').single();
-  }
-
-  if (res.error || !res.data) {
-    logger.error('Incident insert failed', { code: res.error?.code, message: res.error?.message });
+  if (res.error) {
+    if (isColumnMissingError(res.error)) {
+      throw new DbError(
+        'Database schema requires migrations 002 & 003 before saving full incident metadata.',
+        'SCHEMA_MISSING',
+        503
+      );
+    }
+    logger.error('Incident insert failed', { code: res.error.code, message: res.error.message });
     throw new DbError(
       'Unable to persist incident report to database. Please try again.',
       'INTERNAL',
       500
     );
+  }
+
+  if (!res.data) {
+    throw new DbError('Database returned empty record after insert.', 'INTERNAL', 500);
   }
 
   const incident = normalizeIncidentRow(res.data as Record<string, unknown>);
@@ -876,7 +879,7 @@ export async function createEvent(
 ): Promise<CaseEvent> {
   const existing = await getIncident(incidentId);
   if (!existing) throw new DbError('Incident not found.', 'NOT_FOUND', 404);
-  if (existing.incident.status === 'closed' && event.kind === 'action') {
+  if (existing.incident.status === 'closed') {
     throw new DbError('Case is closed and locked.', 'BAD_TRANSITION', 409);
   }
 
@@ -986,8 +989,17 @@ export async function updateIncidentFields(
       );
     }
 
-    // Require recorded action + resolution note before closing
+    // Require completed corrective tasks, recorded action + resolution note before closing
     if (patch.status === 'closed') {
+      const tasksCheck = await listCorrectiveActions(id);
+      const incompleteCount = tasksCheck.tasks.filter((t) => t.status !== 'completed').length;
+      if (incompleteCount > 0) {
+        throw new DbError(
+          `Complete all ${incompleteCount} pending corrective task(s) before closing this case.`,
+          'BAD_TRANSITION',
+          409
+        );
+      }
       const hasAction = existing.events.some((e) => e.kind === 'action');
       if (!hasAction) {
         throw new DbError(
@@ -1005,7 +1017,7 @@ export async function updateIncidentFields(
       }
     }
 
-    // Try versioned atomic RPC
+    // Atomic RPC required (no silent downgrade to weaker non-atomic writes!)
     const rpcRes = await db.rpc('v2_change_incident_status', {
       p_id: id,
       p_expected_status: current.status,
@@ -1016,38 +1028,25 @@ export async function updateIncidentFields(
       p_actor_role: actor.role,
     });
 
-    if (!rpcRes.error && rpcRes.data) {
-      updatedIncident = normalizeIncidentRow(rpcRes.data as Record<string, unknown>);
-    } else if (rpcRes.error?.code === '40001') {
-      throw new DbError('Concurrent status conflict. Please refresh.', 'CONFLICT', 409);
-    } else {
-      // Optimistic conditional update (pre-002 fallback without dropping concurrency check!)
-      const updRes = await db
-        .from('incidents')
-        .update({ status: patch.status })
-        .eq('id', id)
-        .eq('status', current.status)
-        .select('*')
-        .maybeSingle();
-
-      if (updRes.error) {
-        logger.error('Status update failed', { code: updRes.error.code });
-        throw new DbError('Failed to update status.', 'INTERNAL', 500);
+    if (rpcRes.error) {
+      if (rpcRes.error.code === '40001') {
+        throw new DbError('Concurrent status conflict. Please refresh.', 'CONFLICT', 409);
       }
-      if (!updRes.data) {
-        throw new DbError('Status changed concurrently. Please refresh.', 'CONFLICT', 409);
+      if (rpcRes.error.code === 'P0001') {
+        throw new DbError(rpcRes.error.message, 'BAD_TRANSITION', 409);
       }
-      updatedIncident = normalizeIncidentRow(updRes.data as Record<string, unknown>);
-
-      await db.from('case_events').insert({
-        incident_id: id,
-        kind: 'status_change',
-        text: patch.reason ?? '',
-        from_status: current.status,
-        to_status: patch.status,
-        created_at: new Date().toISOString(),
-      });
+      if (rpcRes.error.code === '42883' || rpcRes.error.code === 'PGRST202') {
+        throw new DbError(
+          'Atomic status procedure v2_change_incident_status missing — run migrations 002 & 003.',
+          'SCHEMA_MISSING',
+          503
+        );
+      }
+      logger.error('v2_change_incident_status failed', { code: rpcRes.error.code });
+      throw new DbError('Failed to update status atomically.', 'INTERNAL', 500);
     }
+
+    updatedIncident = normalizeIncidentRow(rpcRes.data as Record<string, unknown>);
 
     if (current.reporterId) {
       await createNotificationSafe({
@@ -1096,7 +1095,7 @@ export async function updateIncidentFields(
         visibility: 'internal',
         actorId: actor.id,
         actorRole: actor.role,
-      }).catch(() => null);
+      });
 
       if (patch.assignedOfficerId) {
         await createNotificationSafe({
@@ -1192,6 +1191,9 @@ export async function createCorrectiveAction(
 
   const existing = await getIncident(incidentId);
   if (!existing) throw new DbError('Incident not found.', 'NOT_FOUND', 404);
+  if (existing.incident.status === 'closed') {
+    throw new DbError('Cannot add tasks to a closed case.', 'BAD_TRANSITION', 409);
+  }
 
   const { data, error } = await db
     .from('corrective_actions')
@@ -1266,6 +1268,10 @@ export async function updateCorrectiveAction(
   if (!currentRow) throw new DbError('Corrective task not found.', 'NOT_FOUND', 404);
 
   const current = toCamel<CorrectiveAction>(currentRow);
+  const parentInc = await getIncident(current.incidentId);
+  if (parentInc?.incident.status === 'closed') {
+    throw new DbError('Tasks are locked on closed cases.', 'BAD_TRANSITION', 409);
+  }
   if (patch.expectedRevision && current.revision !== patch.expectedRevision) {
     throw new DbError('Task changed concurrently. Please refresh.', 'CONFLICT', 409);
   }
@@ -1404,21 +1410,28 @@ export async function listUserNotifications(userId: string): Promise<{
   const db = getDbClient();
   if (!db) return { items: [], unreadCount: 0, schemaReady: false };
 
-  const { data, error } = await db
-    .from('notifications')
-    .select('id, incident_id, kind, message, read_at, created_at')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(30);
+  const [listRes, countRes] = await Promise.all([
+    db
+      .from('notifications')
+      .select('id, incident_id, kind, message, read_at, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(30),
+    db
+      .from('notifications')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .is('read_at', null),
+  ]);
 
-  if (error) {
-    if (isTableMissingError(error)) {
+  if (listRes.error) {
+    if (isTableMissingError(listRes.error)) {
       return { items: [], unreadCount: 0, schemaReady: false };
     }
     return { items: [], unreadCount: 0, schemaReady: false };
   }
 
-  const rows = (data || []) as {
+  const rows = (listRes.data || []) as {
     id: string;
     incident_id: string;
     kind: string;
@@ -1439,7 +1452,7 @@ export async function listUserNotifications(userId: string): Promise<{
 
   return {
     items,
-    unreadCount: items.filter((i) => !i.read).length,
+    unreadCount: countRes.count ?? items.filter((i) => !i.read).length,
     schemaReady: true,
   };
 }

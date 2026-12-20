@@ -2,41 +2,25 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
 import { Sidebar } from '@/components/ui/Sidebar';
 import { VayuAssistant } from '@/components/chat/VayuAssistant';
 
 export function SiteShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, authState } = useAuth();
+  const router = useRouter();
+  const { user, isDemoSession, authState, signOut } = useAuth();
 
-  // Standalone full-bleed routes: NO sidebar, NO Vayu Assistant
-  const isLoginRoute = pathname === '/login';
+  // Standalone full-bleed routes: NO sidebar, NO Vayu Assistant, NO outer wrapper
+  const isAuthRoute = pathname === '/login' || pathname.startsWith('/login/');
   const isPublicLanding = pathname === '/' && !user;
 
-  if (isLoginRoute) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-[#D0ECE0]/70 via-[#EEF4EF] to-[#F3F2EA] text-[#103C32]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-[#103C32] hover:text-[#087C68] transition-colors"
-          >
-            <span aria-hidden="true">←</span>
-            <span>Back to VayuDrishti</span>
-          </Link>
-        </div>
-        <main className="w-full">{children}</main>
-      </div>
-    );
-  }
-
-  if (isPublicLanding) {
+  if (isAuthRoute || isPublicLanding) {
     return <main className="w-full">{children}</main>;
   }
 
-  // Guest visiting inner route (/report or public case tracking) gets clean minimal header, no officer sidebar/assistant
+  // Guest visiting inner route (/report or public case tracking) gets clean minimal header
   if (!user && authState !== 'checking') {
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#D0ECE0]/50 via-[#EBF2EC] to-[#F3F2EA] text-[#103C32]">
@@ -69,16 +53,32 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Signed-in workspace (Resident, Officer, Admin) — expanded sidebar + single shared assistant scoped by user id
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#D0ECE0]/50 via-[#EBF2EC] to-[#F3F2EA] text-[#103C32]">
       <div className="max-w-[1540px] mx-auto p-4 lg:p-6 flex flex-col lg:flex-row gap-5 lg:gap-6 items-start">
         <Sidebar />
-        <main className="flex-1 w-full min-w-0">
+        <main className="flex-1 w-full min-w-0 space-y-4">
+          {isDemoSession && (
+            <div className="rounded-2xl bg-[#FFF6E5] border border-[#F0D5A8] px-4 py-2 text-xs text-[#6B4A08] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Demo mode</strong> · Isolated synthetic Mumbai workspace (40 seeded cases). Production database is never modified.
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await signOut();
+                  router.push('/login');
+                }}
+                className="font-semibold underline hover:text-[#103C32] shrink-0"
+              >
+                Exit demo
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>
-      {/* Single shared assistant instance — remounted cleanly on identity change to prevent cross-account leakage */}
+      {/* Single shared assistant instance — scoped cleanly by identity */}
       {user && <VayuAssistant key={user.id} />}
     </div>
   );

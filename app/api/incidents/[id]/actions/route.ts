@@ -7,7 +7,8 @@ import {
   updateCorrectiveAction,
 } from '@/lib/db';
 import { CreateCorrectiveActionSchema, UpdateCorrectiveActionSchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { demoCreateTask, demoGetIncident, demoUpdateTask } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,11 +16,17 @@ export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
   if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
 
   const { id } = await params;
+  if (user.isDemoSession) {
+    const res = demoGetIncident(id);
+    if (!res) return fail('Not found', 404, 'NOT_FOUND');
+    return ok({ tasks: res.tasks, schemaReady: true });
+  }
+
   try {
     const data = await listCorrectiveActions(id);
     return ok(data);
@@ -33,7 +40,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
   if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
 
@@ -50,6 +57,12 @@ export async function POST(
     return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
   }
 
+  if (user.isDemoSession) {
+    const res = demoCreateTask(id, parsed.data, user.id);
+    if ('error' in res) return fail(res.error, res.status, 'CONFLICT');
+    return ok(res, 'Created', 201);
+  }
+
   try {
     const created = await createCorrectiveAction(id, parsed.data, {
       id: user.id,
@@ -63,7 +76,7 @@ export async function POST(
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
   if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
 
@@ -74,14 +87,21 @@ export async function PATCH(req: NextRequest) {
     return fail('Invalid JSON body.', 400, 'VALIDATION');
   }
 
-  const taskId = typeof (body as { taskId?: unknown })?.taskId === 'string'
-    ? (body as { taskId: string }).taskId
-    : '';
+  const taskId =
+    typeof (body as { taskId?: unknown })?.taskId === 'string'
+      ? (body as { taskId: string }).taskId
+      : '';
   if (!taskId) return fail('taskId is required.', 400, 'VALIDATION');
 
   const parsed = UpdateCorrectiveActionSchema.safeParse(body);
   if (!parsed.success) {
     return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
+  }
+
+  if (user.isDemoSession) {
+    const res = demoUpdateTask(taskId, parsed.data, user.id);
+    if ('error' in res) return fail(res.error, res.status, 'CONFLICT');
+    return ok(res);
   }
 
   try {

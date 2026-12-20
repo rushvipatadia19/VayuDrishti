@@ -2,13 +2,14 @@ import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { DbError, createEvent } from '@/lib/db';
 import { AddEventSchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { demoAddEvent } from '@/lib/demo/store';
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
@@ -27,6 +28,17 @@ export async function POST(
   const parsed = AddEventSchema.safeParse(body);
   if (!parsed.success) {
     return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
+  }
+
+  if (user.isDemoSession) {
+    const res = demoAddEvent(id, {
+      kind: parsed.data.kind,
+      text: parsed.data.text,
+      visibility: parsed.data.kind === 'note' ? 'internal' : parsed.data.visibility,
+      actorId: user.id,
+    });
+    if ('error' in res) return fail(res.error, res.status, 'CONFLICT');
+    return ok(res, 'Created', 201);
   }
 
   try {

@@ -18,6 +18,7 @@ const IndiaMap = dynamic(
 export function MonitoringView() {
   const [stations, setStations] = useState<StationSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
+  const [metric, setMetric] = useState<'PM2.5' | 'PM10'>('PM2.5');
   const [readings, setReadings] = useState<Reading[]>([]);
   const [cases, setCases] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,11 +52,11 @@ export function MonitoringView() {
 
   useEffect(() => {
     if (!selectedId) return;
-    fetch(`/api/stations/${encodeURIComponent(selectedId)}/readings?pollutant=PM2.5&days=30`)
+    fetch(`/api/stations/${encodeURIComponent(selectedId)}/readings?pollutant=${encodeURIComponent(metric)}&days=30`)
       .then((r) => r.json())
       .then((j) => setReadings(j?.success && Array.isArray(j.data) ? j.data : []))
       .catch(() => setReadings([]));
-  }, [selectedId]);
+  }, [selectedId, metric]);
 
   const selected = useMemo(
     () => stations.find((s) => s.id === selectedId) || stations[0] || null,
@@ -172,8 +173,24 @@ export function MonitoringView() {
               </div>
 
               <div className="pt-3 border-t border-[#E9EFEA] space-y-2">
-                <div className="text-xs font-semibold text-[#103C32]">
-                  Recent linked readings ({readings.length})
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#103C32]">
+                    Recent {metric} ({readings.length})
+                  </div>
+                  <div className="inline-flex rounded-full bg-[#EFF4F1] p-0.5 text-[10px] font-semibold">
+                    {(['PM2.5', 'PM10'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMetric(m)}
+                        className={`px-2 py-0.5 rounded-full transition ${
+                          metric === m ? 'bg-[#103C32] text-white' : 'text-[#4F665B]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 {readings.length === 0 ? (
                   <p className="text-xs text-[#6B8076]">No readings available for this station.</p>

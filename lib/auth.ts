@@ -2,12 +2,36 @@ import { NextRequest } from 'next/server';
 import { getAdminSupabase, getAnonServerSupabase } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
 
+import { getDemoUserFromRequest } from '@/lib/demo/auth';
+
 export type UserRole = 'resident' | 'officer' | 'admin';
 
 export interface AuthUser {
   id: string;
   email: string;
+  name?: string;
   role: UserRole;
+  isDemoSession?: boolean;
+}
+
+/**
+ * Returns EITHER an isolated server-verified demo cookie user OR a verified Supabase Bearer JWT user.
+ * Never promotes roles from client headers/storage, and keeps demo sessions strictly marked `isDemoSession: true`
+ * so API handlers route demo traffic exclusively to the isolated demo store.
+ */
+export async function getDemoOrAuthUser(req: NextRequest): Promise<AuthUser | null> {
+  const demoUser = getDemoUserFromRequest(req);
+  if (demoUser) {
+    return {
+      id: demoUser.id,
+      email: demoUser.email,
+      name: demoUser.name,
+      role: demoUser.role,
+      isDemoSession: true,
+    };
+  }
+  const supaUser = await getAuthenticatedUser(req);
+  return supaUser ? { ...supaUser, isDemoSession: false } : null;
 }
 
 /**

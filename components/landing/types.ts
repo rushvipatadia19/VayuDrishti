@@ -5,7 +5,7 @@ export type StoryTabId = 'report' | 'review' | 'action';
 export interface EnvironmentHotspot {
   id: HotspotId;
   label: string;
-  status: 'Active' | 'Planned';
+  status: 'Active' | 'Planned' | 'Reporting available';
   summary: string;
   whatToNotice: string;
   helpfulEvidence: string;
