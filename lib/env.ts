@@ -4,10 +4,12 @@ const ServerEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DEMO_MODE: z.string().optional(),
   NEXT_PUBLIC_DEMO_MODE: z.string().optional(),
+  NEXT_PUBLIC_ENABLE_DEMO_LOGIN: z.string().optional(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional().or(z.literal('')),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  SUPABASE_EVIDENCE_BUCKET: z.string().default('case-evidence'),
   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: z.string().optional(),
   NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET: z.string().optional(),
   OPENROUTER_API_KEY: z.string().optional(),
@@ -32,14 +34,14 @@ export function getServerEnv(): ServerEnv {
   return cachedEnv;
 }
 
+/**
+ * Demo mode is strictly disabled in production — even if Supabase credentials are absent.
+ * In development/test, it requires explicit opt-in via DEMO_MODE=true.
+ */
 export function isDemoMode(): boolean {
   const env = getServerEnv();
-  if (env.DEMO_MODE === 'true' || env.NEXT_PUBLIC_DEMO_MODE === 'true') {
-    return true;
+  if (env.NODE_ENV === 'production') {
+    return false;
   }
-  const hasSupabase = Boolean(
-    env.NEXT_PUBLIC_SUPABASE_URL &&
-      (env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
-  );
-  return !hasSupabase;
+  return env.DEMO_MODE === 'true';
 }

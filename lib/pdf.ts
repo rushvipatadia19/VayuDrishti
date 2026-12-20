@@ -36,7 +36,7 @@ export async function generateCasePdf(data: CasePdfData): Promise<void> {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(110, 110, 110);
-    doc.text('VayuDrishti (वायुदृष्टि) · Statutory Environmental Screening Report', margin, y);
+    doc.text('VayuDrishti (वायुदृष्टि) · Environmental Incident Screening Report', margin, y);
     doc.text(
       `Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`,
       pageWidth - margin,
@@ -85,7 +85,7 @@ export async function generateCasePdf(data: CasePdfData): Promise<void> {
 
   doc.setFont('helvetica', 'bold');
   doc.text(
-    `Pollutant: ${incident.pollutant}   |   Reported Concentration: ${incident.reportedValue !== null ? `${incident.reportedValue} µg/m³` : 'Visual observation only'}`,
+    `Category: ${incident.category.toUpperCase()}   |   Pollutant: ${incident.pollutant ?? 'Not applicable'}   |   Reported Value: ${incident.reportedValue !== null ? `${incident.reportedValue}${incident.category === 'air' ? ' µg/m³' : ''}` : 'Observation only'}`,
     margin + 4,
     y + 20
   );
@@ -116,10 +116,10 @@ export async function generateCasePdf(data: CasePdfData): Promise<void> {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(80, 80, 80);
-        doc.text('Source: User Evidence Upload', margin + imgWidth + 6, y + 8);
-        doc.text(`Captured/Submitted: ${formatDateTime(incident.createdAt)}`, margin + imgWidth + 6, y + 14);
-        doc.text('Digital Chain of Custody: SHA-256 verified upload', margin + imgWidth + 6, y + 20);
-        doc.text('Status: Primary Visual Evidence', margin + imgWidth + 6, y + 26);
+        doc.text('Source: User-submitted attachment (unverified)', margin + imgWidth + 6, y + 8);
+        doc.text(`Submitted: ${formatDateTime(incident.createdAt)}`, margin + imgWidth + 6, y + 14);
+        doc.text('Verification: Pending officer field review', margin + imgWidth + 6, y + 20);
+        doc.text('Note: Automated check does not verify authenticity', margin + imgWidth + 6, y + 26);
 
         y += imgHeight + 6;
       }
@@ -152,28 +152,35 @@ export async function generateCasePdf(data: CasePdfData): Promise<void> {
 
     doc.setFont('helvetica', 'normal');
     doc.text(
-      `Permissible 24-hr Limit: ${analysis.threshold.limit} µg/m³   |   Observed: ${analysis.threshold.observed} µg/m³   |   Ratio: ${analysis.threshold.ratio.toFixed(2)}x`,
+      `Reference Limit: ${analysis.threshold.limit !== null ? `${analysis.threshold.limit} ${analysis.threshold.unit ?? ''}` : 'Not applicable'}   |   Observed: ${analysis.threshold.observed !== null ? `${analysis.threshold.observed} ${analysis.threshold.unit ?? ''}` : 'None'}   |   Ratio: ${analysis.threshold.ratio !== null ? `${analysis.threshold.ratio.toFixed(2)}x` : 'N/A'}`,
       margin + 4,
       y + 12
     );
 
-    const exceedText = analysis.threshold.exceeded
-      ? 'EXCEEDED (Statutory threshold breach)'
-      : 'WITHIN PERMISSIBLE LIMITS';
-    doc.setTextColor(analysis.threshold.exceeded ? 180 : 30, analysis.threshold.exceeded ? 30 : 120, 30);
+    const statusLabel =
+      analysis.threshold.comparisonStatus === 'exceeded'
+        ? 'ABOVE SCREENING LIMIT (Human review required)'
+        : analysis.threshold.comparisonStatus === 'at_threshold'
+        ? 'AT THRESHOLD (Equals screening limit)'
+        : analysis.threshold.comparisonStatus === 'within_limit'
+        ? 'BELOW SCREENING LIMIT'
+        : analysis.threshold.comparisonStatus === 'awaiting_field_verification'
+        ? 'AWAITING FIELD VERIFICATION'
+        : 'INSUFFICIENT COMPARABLE DATA';
+    doc.setTextColor(analysis.threshold.exceeded === true ? 180 : 30, analysis.threshold.exceeded === true ? 30 : 100, 30);
     doc.setFont('helvetica', 'bold');
-    doc.text(`Compliance Result: ${exceedText}`, margin + 4, y + 18);
+    doc.text(`Screening Result: ${statusLabel}`, margin + 4, y + 18);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(50, 50, 50);
     doc.text(
-      `Statistical Anomaly: ${analysis.isAnomaly ? 'YES (Significant local spike)' : 'NO (Within baseline)'}   |   Z-Score: ${analysis.zScore.toFixed(2)}`,
+      `Statistical Anomaly: ${analysis.isAnomaly ? 'Unusual vs baseline' : 'Not flagged'}   |   Z-Score: ${analysis.zScore !== null ? analysis.zScore.toFixed(2) : 'N/A'}`,
       margin + 4,
       y + 24
     );
 
     doc.text(
-      `AQI Index: ${analysis.currentAqi ?? 'N/A'} (${analysis.aqiBucket ?? 'Unknown'})   |   Data Quality: ${analysis.dataQuality.toUpperCase()}`,
+      `Sub-index: ${analysis.currentAqi ?? 'N/A'} (${analysis.aqiBucket ?? 'Unavailable'})   |   Data Quality: ${analysis.dataQuality.toUpperCase()}`,
       margin + 4,
       y + 30
     );

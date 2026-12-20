@@ -1,0 +1,125 @@
+import type { EnvironmentHotspot, StoryBeat, StoryTabId } from './types';
+
+export const ENVIRONMENT_HOTSPOTS: EnvironmentHotspot[] = [
+  {
+    id: 'air',
+    label: 'Air',
+    status: 'Active',
+    summary: 'Smoke, haze, construction dust, and particulate spikes near urban corridors.',
+    whatToNotice: 'Dense chimney plumes, lingering dust clouds, burning waste smoke, or unusual hazy visibility.',
+    helpfulEvidence: 'Time of observation, wind direction, clear wide photo, and any local PM2.5 / PM10 reading if measured.',
+    platformSupport:
+      'Supported today. Reports attach to the nearest monitoring station (historical 2015–2020 baseline) and run deterministic CPCB NAAQS 2009 screening.',
+    ctaLabel: 'Report an air issue',
+    ctaTarget: '#report-flow',
+    xPct: 68,
+    yPct: 28,
+  },
+  {
+    id: 'water',
+    label: 'Water',
+    status: 'Planned',
+    summary: 'Unusual colour, surface foam, sheen, or strong chemical odour along shorelines.',
+    whatToNotice: 'Discoloured discharge near drains, oily films, floating foam patches, or dead fish sightings.',
+    helpfulEvidence: 'Location pin, photos showing discharge context, weather/tide notes, and exact time observed.',
+    platformSupport:
+      'Complaint intake supported. Water-quality submissions are routed for field verification without applying PM air thresholds.',
+    xPct: 66,
+    yPct: 63,
+  },
+  {
+    id: 'noise',
+    label: 'Noise',
+    status: 'Planned',
+    summary: 'Recurring high-decibel disturbances from traffic, machinery, or late-night construction.',
+    whatToNotice: 'Duration, recurring daily hours, source direction, and whether it exceeds quiet-zone expectations.',
+    helpfulEvidence: 'Time logs across multiple days, short location note, and optional decibel-meter screenshot (unverified).',
+    platformSupport:
+      'Complaint intake supported. Noise complaints are logged for field verification; automated dB(A) compliance checks are not active yet.',
+    xPct: 84,
+    yPct: 44,
+  },
+  {
+    id: 'waste',
+    label: 'Waste & Land',
+    status: 'Planned',
+    summary: 'Dumping, construction debris, and open burning visible along embankments and open plots.',
+    whatToNotice: 'Uncollected rubble, illegal dumping piles, leachate seepage, or smouldering open waste.',
+    helpfulEvidence: 'Clear context photo showing landmarks, exact shoreline pin, and whether burning/smoke is occurring.',
+    platformSupport:
+      'Complaint intake supported for dumping and burning (field verification required; soil sensing is not implied).',
+    ctaLabel: 'Report a waste concern',
+    ctaTarget: '#report-flow',
+    xPct: 54,
+    yPct: 82,
+  },
+];
+
+export const STORY_TABS: { id: StoryTabId; number: '01' | '02' | '03'; label: string; firstBeat: number }[] = [
+  { id: 'report', number: '01', label: 'Report', firstBeat: 0 },
+  { id: 'review', number: '02', label: 'Review', firstBeat: 2 },
+  { id: 'action', number: '03', label: 'Action', firstBeat: 4 },
+];
+
+export const STORY_BEATS: StoryBeat[] = [
+  {
+    index: 0,
+    tab: 'report',
+    tabNumber: '01',
+    stageName: 'Report',
+    subLabel: 'Pin & photograph',
+    copy: 'Spotted waste by the lake? Pin the location, add a photo and tell us what you saw.',
+    detail: 'Illustrative example: a resident places a shoreline pin with a short plain-language observation and optional photo evidence.',
+    visualKind: 'pin',
+  },
+  {
+    index: 1,
+    tab: 'report',
+    tabNumber: '01',
+    stageName: 'Detect',
+    subLabel: 'Context & corroboration',
+    copy: 'Nearby reports and available station context help triage what needs a closer look.',
+    detail: 'Waste complaints always require physical field verification — nearby air monitors cannot confirm land dumping.',
+    visualKind: 'context',
+  },
+  {
+    index: 2,
+    tab: 'review',
+    tabNumber: '02',
+    stageName: 'Analyse',
+    subLabel: 'Evidence review',
+    copy: 'Officers compare timing, location and evidence against compatible baseline observations.',
+    detail: 'No waste concentration or severity score is invented from a photograph. Quantitative checks apply only when compatible readings exist.',
+    visualKind: 'analysis',
+  },
+  {
+    index: 3,
+    tab: 'review',
+    tabNumber: '02',
+    stageName: 'Verify',
+    subLabel: 'Applicable requirement',
+    copy: 'Automated notes reference applicable rules so officers can confirm what applies.',
+    detail: 'Unverified sources remain clearly marked as pending review. Automated findings support human judgment, not legal rulings.',
+    visualKind: 'verify',
+  },
+  {
+    index: 4,
+    tab: 'action',
+    tabNumber: '03',
+    stageName: 'Act',
+    subLabel: 'Field inspection',
+    copy: 'An authorized officer schedules a site check and logs the corrective action taken.',
+    detail: 'Actions in this walkthrough are illustrative examples. Real case actions require a verified officer or admin account.',
+    visualKind: 'inspect',
+  },
+  {
+    index: 5,
+    tab: 'action',
+    tabNumber: '03',
+    stageName: 'Resolve',
+    subLabel: 'Follow-up & closure',
+    copy: 'Follow-up notes, status transitions and timeline history remain traceable through closure.',
+    detail: 'Closed cases lock their audit record and notify the reporting flow so residents can track progress with their report ID.',
+    visualKind: 'resolve',
+  },
+];

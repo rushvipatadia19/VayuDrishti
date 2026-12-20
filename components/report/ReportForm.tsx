@@ -1,266 +1,581 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { StationSummary } from '@/lib/types';
+import type { Incident, IncidentCategory, Pollutant, StationSummary } from '@/lib/types';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/AuthContext';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { PhotoUpload } from './PhotoUpload';
 import { LocationSearch } from './LocationSearch';
-import { GeocodeResult } from '@/app/api/geocode/route';
+import type { GeocodeResult } from '@/app/api/geocode/route';
 
 interface ReportFormProps {
   stations?: StationSummary[];
 }
 
+const CATEGORIES: { id: IncidentCategory; label: string; hint: string; observations: string[] }[] = [
+  {
+    id: 'air',
+    label: 'Air quality',
+    hint: 'Smoke, dust, haze, odour',
+    observations: ['Smoke', 'Construction dust', 'Unusual smell', 'Poor visibility', 'Vehicle exhaust', 'Unsure / Other'],
+  },
+  {
+    id: 'waste',
+    label: 'Waste & Land',
+    hint: 'Dumping or open burning',
+    observations: ['Open dumping', 'Construction debris', 'Open burning', 'Smouldering waste', 'Leachate / seepage', 'Other'],
+  },
+  {
+    id: 'noise',
+    label: 'Noise',
+    hint: 'Loud machinery or late-night',
+    observations: ['Late-night construction', 'Industrial machinery', 'Traffic / horn cluster', 'Loudspeaker', 'Other'],
+  },
+  {
+    id: 'water',
+    label: 'Water',
+    hint: 'Colour, foam, sheen, odour',
+    observations: ['Discoloured discharge', 'Surface foam', 'Oily sheen', 'Strong odour', 'Dead fish sighting', 'Other'],
+  },
+];
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export function ReportForm({ stations: initialStations }: ReportFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [stations, setStations] = useState<StationSummary[]>(initialStations || []);
-  const preselectedStationId = searchParams.get('stationId') || 'stn-01';
+  const { user, accessToken } = useAuth();
 
+  const preselectedStationId = searchParams.get('stationId') || '';
+
+  const [stations, setStations] = useState<StationSummary[]>(initialStations || []);
+  const [category, setCategory] = useState<IncidentCategory>('air');
+  const [selectedObs, setSelectedObs] = useState<string[]>([]);
   const [title, setTitle] = useState('');
+  const [titleEdited, setTitleEdited] = useState(false);
   const [description, setDescription] = useState('');
-  const [pollutant, setPollutant] = useState<'PM2.5' | 'PM10'>('PM2.5');
-  const [reportedValue, setReportedValue] = useState<string>('');
-  const [stationId, setStationId] = useState(preselectedStationId);
+  const [observedAt, setObservedAt] = useState('');
   const [locationName, setLocationName] = useState('');
   const [selectedCoords, setSelectedCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [stationId, setStationId] = useState<string>(preselectedStationId);
+  const [stationDistanceKm, setStationDistanceKm] = useState<number | null>(null);
+
+  // Optional measurement fields hidden behind "I have a measurement"
+  const [hasMeasurement, setHasMeasurement] = useState(false);
+  const [pollutant, setPollutant] = useState<Pollutant | ''>('');
+  const [reportedValue, setReportedValue] = useState<string>('');
+  const [measurementUnit, setMeasurementUnit] = useState<string>('');
+  const [measurementSource, setMeasurementSource] = useState<string>('');
+  const [averagingPeriod, setAveragingPeriod] = useState<string>('');
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ id: string; uploadWarning?: string | null } | null>(null);
 
   useEffect(() => {
-    if (stations.length === 0) {
-      fetch('/api/stations')
-        .then((res) => res.json())
-        .then((json) => {
-          if (json.success && Array.isArray(json.data)) {
-            setStations(json.data);
+    if (stations.length > 0) return;
+    fetch('/api/stations')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data)) {
+          setStations(json.data);
+          if (preselectedStationId) {
+            const match = json.data.find((s: StationSummary) => s.id === preselectedStationId);
+            if (match && !locationName) {
+              setLocationName(`${match.city}, ${match.state}`);
+              setSelectedCoords({ lat: match.lat, lng: match.lng });
+              setStationId(match.id);
+              setStationDistanceKm(0);
+            }
           }
-        });
-    }
-  }, [stations.length]);
+        }
+      })
+      .catch(() => null);
+  }, [stations.length, preselectedStationId, locationName]);
 
-  useEffect(() => {
-    if (!locationName && stations.length > 0) {
-      const match = stations.find((s) => s.id === stationId);
-      if (match) {
-        setLocationName(`${match.name}, ${match.state}`);
-        setSelectedCoords({ lat: match.lat, lng: match.lng });
-      }
+  const activeCategoryMeta = CATEGORIES.find((c) => c.id === category) || CATEGORIES[0];
+
+  function handleCategoryChange(next: IncidentCategory) {
+    setCategory(next);
+    setSelectedObs([]);
+    setPollutant('');
+    setReportedValue('');
+    setMeasurementUnit(next === 'noise' ? 'dB(A)' : next === 'water' ? 'NTU' : '');
+    setAveragingPeriod('');
+    if (next !== 'air') {
+      setHasMeasurement(false);
     }
-  }, [stationId, stations, locationName]);
+  }
+
+  function toggleObservation(obs: string) {
+    setSelectedObs((prev) => {
+      const next = prev.includes(obs) ? prev.filter((x) => x !== obs) : [...prev, obs];
+      if (!titleEdited && next.length > 0) {
+        setTitle(`${next[0]} concern${locationName ? ` near ${locationName.split(',')[0]}` : ''}`.slice(0, 120));
+      }
+      return next;
+    });
+  }
+
+  function handleLocationTextChange(text: string) {
+    setLocationName(text);
+    // Clear stale coordinates & station linkage whenever text is manually edited/cleared
+    setSelectedCoords(null);
+    setStationId('');
+    setStationDistanceKm(null);
+  }
 
   function handleLocationSelected(geo: GeocodeResult) {
     setLocationName(geo.formatted);
     setSelectedCoords({ lat: geo.lat, lng: geo.lng });
 
-    let nearestStn = stations[0];
-    let minDistance = Infinity;
-
-    stations.forEach((stn) => {
-      const dist = Math.hypot(stn.lat - geo.lat, stn.lng - geo.lng);
-      if (dist < minDistance) {
-        minDistance = dist;
-        nearestStn = stn;
+    if (stations.length > 0) {
+      let nearest = stations[0];
+      let minKm = haversineKm(geo.lat, geo.lng, nearest.lat, nearest.lng);
+      for (const s of stations.slice(1)) {
+        const km = haversineKm(geo.lat, geo.lng, s.lat, s.lng);
+        if (km < minKm) {
+          minKm = km;
+          nearest = s;
+        }
       }
-    });
-
-    if (nearestStn) {
-      setStationId(nearestStn.id);
+      setStationId(nearest.id);
+      setStationDistanceKm(+minKm.toFixed(1));
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
-    if (!title.trim()) {
-      setError('Please provide a brief title describing the incident.');
+    const finalTitle =
+      title.trim() ||
+      (selectedObs.length > 0 ? `${selectedObs[0]} observation` : `${activeCategoryMeta.label} concern`);
+
+    if (finalTitle.length < 3) {
+      setError('Please enter a short headline describing what you noticed.');
+      return;
+    }
+    if (!locationName.trim()) {
+      setError('Please enter or select the location where you noticed this concern.');
       return;
     }
 
-    if (!locationName.trim()) {
-      setError('Please search and select a specific location in India.');
-      return;
+    let numericVal: number | null = null;
+    if (hasMeasurement && reportedValue.trim() !== '') {
+      const parsedNum = Number(reportedValue);
+      if (!Number.isFinite(parsedNum) || parsedNum < 0) {
+        setError('Measurement value must be a non-negative number (or leave blank).');
+        return;
+      }
+      numericVal = parsedNum;
+      if (category === 'air' && !pollutant) {
+        setError('Please choose whether your air measurement is PM2.5 or PM10.');
+        return;
+      }
     }
 
     setSubmitting(true);
 
-    const payload = {
-      title: title.trim(),
-      description: description.trim() || undefined,
-      pollutant,
-      reportedValue: reportedValue ? parseFloat(reportedValue) : null,
-      stationId,
-      locationName: locationName.trim(),
-      lat: selectedCoords?.lat ?? null,
-      lng: selectedCoords?.lng ?? null,
-      imageUrl: imageUrl || null,
-    };
-
     try {
-      const res = await fetch('/api/incidents', {
+      const created = await api<Incident>('/api/incidents', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          category,
+          title: finalTitle,
+          description: description.trim() || undefined,
+          observationTypes: selectedObs.length > 0 ? selectedObs : undefined,
+          observedAt: observedAt ? new Date(observedAt).toISOString() : null,
+          pollutant: category === 'air' && pollutant ? pollutant : null,
+          reportedValue: numericVal,
+          measurementUnit: category !== 'air' && measurementUnit ? measurementUnit : category === 'air' && numericVal !== null ? 'µg/m³' : null,
+          measurementSource: hasMeasurement && measurementSource ? measurementSource.trim() : null,
+          averagingPeriod: hasMeasurement && averagingPeriod ? averagingPeriod.trim() : null,
+          stationId: stationId || null,
+          locationName: locationName.trim(),
+          lat: selectedCoords?.lat ?? null,
+          lng: selectedCoords?.lng ?? null,
+        }),
       });
 
-      const json = await res.json();
-      if (!res.ok || !json.success || !json.data?.id) {
-        throw new Error(json.error || 'Failed to submit incident');
+      if (!created?.id) {
+        throw new Error('Server did not return a valid case ID.');
       }
 
-      const incidentId = String(json.data.id).trim();
-      if (!incidentId) {
-        throw new Error('Received invalid incident identifier from server');
+      // Attach private photo AFTER case creation (only for signed-in users with storage configured)
+      let uploadWarning: string | null = null;
+      if (selectedFile) {
+        if (!user || !accessToken) {
+          uploadWarning =
+            'Your report was saved without the attachment. Sign in to attach private evidence files to a case.';
+        } else {
+          try {
+            const fd = new FormData();
+            fd.append('file', selectedFile);
+            fd.append('incidentId', created.id);
+            await api('/api/evidence', { method: 'POST', body: fd });
+          } catch (uploadErr) {
+            uploadWarning = `Report saved, but photo upload failed: ${(uploadErr as Error).message}`;
+          }
+        }
       }
 
-      router.push(`/cases/${encodeURIComponent(incidentId)}`);
-    } catch (err: unknown) {
-      setError((err as Error).message || 'Submission failed. Please check network.');
+      setReceipt({ id: created.id, uploadWarning });
+
+      if (user && !uploadWarning) {
+        router.push(`/cases/${encodeURIComponent(created.id)}`);
+      }
+    } catch (err) {
+      setError((err as Error).message || 'Submission failed. Please check your connection and retry.');
+    } finally {
       setSubmitting(false);
     }
   }
 
-  const selectedStation = stations.find((s) => s.id === stationId);
+  if (receipt) {
+    return (
+      <Card className="p-6 sm:p-8 bg-white border-[#CBE1D4] shadow-sm max-w-2xl mx-auto rounded-2xl space-y-4">
+        <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#D8F3E5] text-[#103C32] text-xs font-semibold">
+          Report submitted
+        </div>
+        <h2 className="text-2xl font-serif text-[#103C32]">
+          Reference ID: <span className="font-mono text-lg">{receipt.id}</span>
+        </h2>
+        <p className="text-sm text-[#4F665B]">
+          Save this reference ID to track public progress updates.
+          {user ? ' You can open the full case record below.' : ' Sign in to manage personal reports.'}
+        </p>
+        {receipt.uploadWarning && (
+          <div role="alert" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            {receipt.uploadWarning}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Link
+            href={`/cases/${encodeURIComponent(receipt.id)}`}
+            className="px-5 py-2.5 rounded-full bg-[#103C32] text-white text-sm font-semibold hover:bg-[#0c2f27] transition"
+          >
+            Open case record →
+          </Link>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setReceipt(null);
+              setTitle('');
+              setTitleEdited(false);
+              setDescription('');
+              setSelectedObs([]);
+              setReportedValue('');
+              setSelectedFile(null);
+            }}
+          >
+            Submit another report
+          </Button>
+        </div>
+      </Card>
+    );
+  }
+
+  const nearestStation = stations.find((s) => s.id === stationId) || null;
 
   return (
-    <Card className="p-6 md:p-8 bg-white border-stone-200 shadow-sm max-w-2xl mx-auto rounded-xl">
-      <div className="mb-6 border-b border-stone-100 pb-4">
-        <h2 className="text-xl font-serif font-bold text-stone-900">
-          File an Environmental Incident Report
+    <Card className="p-6 md:p-8 bg-white border-[#DCE7DF] shadow-sm max-w-2xl mx-auto rounded-2xl text-[#103C32]">
+      <div className="mb-6 border-b border-[#E9EFEA] pb-4">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#087C68] mb-1">
+          Observation-first intake
+        </div>
+        <h2 className="text-2xl font-serif font-normal text-[#103C32]">
+          What did you notice?
         </h2>
-        <p className="text-xs text-stone-500 mt-1">
-          Submit verifiable air quality concerns, visible dust/smoke plumes, or odor observations.
-          Your report will be mapped and analyzed against official CPCB NAAQS standards.
+        <p className="text-xs text-[#5B7066] mt-1">
+          No technical reading is required to submit a concern. Every report is stored for human review and never triggers an automatic legal ruling.
         </p>
       </div>
 
       {error && (
-        <div className="mb-6 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+        <div role="alert" className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Step 1: Environmental domain */}
         <div>
-          <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-            Search Location in India *
-          </label>
-          <LocationSearch onSelect={handleLocationSelected} initialValue={locationName} />
-          {selectedStation && (
-            <p className="text-[11px] text-stone-500 mt-1.5">
-              Nearest baseline station:{' '}
-              <span className="font-semibold text-stone-700">{selectedStation.name}</span> ({selectedStation.state}) · Historical baseline data will provide regional context.
+          <span className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-2">
+            1. Category *
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {CATEGORIES.map((c) => {
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleCategoryChange(c.id)}
+                  aria-pressed={active}
+                  className={`p-3 rounded-xl border text-left transition ${
+                    active
+                      ? 'bg-[#103C32] text-white border-[#103C32]'
+                      : 'bg-[#F7FAF8] text-[#103C32] border-[#DCE7DF] hover:bg-[#EDF5F0]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">{c.label}</div>
+                  <div className={`text-[11px] mt-0.5 ${active ? 'text-[#B0EFD1]' : 'text-[#5B7066]'}`}>
+                    {c.hint}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {category !== 'air' && (
+            <p className="text-[11px] text-[#5B7066] mt-2 bg-[#F6F8F5] px-3 py-2 rounded-lg border border-[#E3EBE5]">
+              {category === 'waste' && 'Waste & Land reports are queued for field verification (no PM thresholds or soil sensing implied).'}
+              {category === 'noise' && 'Noise complaints are queued for field verification against zone- and period-specific rules.'}
+              {category === 'water' && 'Water complaints are queued for field verification and sampling — PM air limits are never applied.'}
             </p>
           )}
         </div>
 
+        {/* Step 2: Observation chips */}
         <div>
-          <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-            Incident Headline / Summary *
-          </label>
-          <input
-            type="text"
-            required
-            maxLength={120}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Dense black smoke and burning odor near industrial estate"
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition"
-          />
+          <span className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-2">
+            2. Observations (select any that apply)
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {activeCategoryMeta.observations.map((obs) => {
+              const on = selectedObs.includes(obs);
+              return (
+                <button
+                  key={obs}
+                  type="button"
+                  onClick={() => toggleObservation(obs)}
+                  aria-pressed={on}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                    on
+                      ? 'bg-[#B0EFD1] text-[#103C32] border-[#087C68]/50 font-semibold'
+                      : 'bg-white text-[#4F665B] border-[#D5E1DA] hover:bg-[#F3F8F5]'
+                  }`}
+                >
+                  {obs}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
+        {/* Step 3: Location */}
+        <div>
+          <label htmlFor="report-location-search" className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
+            3. Location *
+          </label>
+          <LocationSearch
+            value={locationName}
+            onTextChange={handleLocationTextChange}
+            onSelect={handleLocationSelected}
+            onClear={() => handleLocationTextChange('')}
+            selectedCoords={selectedCoords}
+          />
+          {nearestStation && category === 'air' && (
+            <p className="text-[11px] text-[#5B7066] mt-1.5">
+              Nearby baseline context: <strong>{nearestStation.name}</strong> ({nearestStation.city}, {nearestStation.state}
+              {stationDistanceKm !== null ? ` · ~${stationDistanceKm} km away` : ''}) · Historical 2015–2020 station data only (not live at your exact spot).
+            </p>
+          )}
+        </div>
+
+        {/* Step 4: Headline & details */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-              Primary Pollutant *
+          <div className="sm:col-span-2">
+            <label htmlFor="report-title" className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
+              Short headline *
             </label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setPollutant('PM2.5')}
-                className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition ${
-                  pollutant === 'PM2.5'
-                    ? 'bg-emerald-900 text-white border-emerald-900'
-                    : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
-                }`}
-              >
-                PM2.5 (Fine particles)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPollutant('PM10')}
-                className={`flex-1 py-2 text-xs font-semibold rounded-lg border transition ${
-                  pollutant === 'PM10'
-                    ? 'bg-emerald-900 text-white border-emerald-900'
-                    : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
-                }`}
-              >
-                PM10 (Coarse dust)
-              </button>
-            </div>
+            <input
+              id="report-title"
+              type="text"
+              required
+              maxLength={140}
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setTitleEdited(true);
+              }}
+              placeholder={
+                category === 'air'
+                  ? 'e.g. Heavy construction dust along main road'
+                  : category === 'waste'
+                  ? 'e.g. Uncollected debris dumped near drain'
+                  : category === 'noise'
+                  ? 'e.g. Late-night machinery noise'
+                  : 'e.g. Foaming discharge near lake edge'
+              }
+              className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#103C32]/20 focus:border-[#103C32]"
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-              Reported Value (Optional, µg/m³)
+            <label htmlFor="report-observed-at" className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
+              When did you notice it? (optional)
             </label>
             <input
-              type="number"
-              step="any"
-              min="0"
-              max="2000"
-              value={reportedValue}
-              onChange={(e) => setReportedValue(e.target.value)}
-              placeholder="e.g. 142 (if measured)"
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition"
+              id="report-observed-at"
+              type="datetime-local"
+              value={observedAt}
+              onChange={(e) => setObservedAt(e.target.value)}
+              className="w-full px-3.5 py-2 text-sm bg-white border border-stone-300 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#103C32]/20 focus:border-[#103C32]"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-            Observations & Details
+          <label htmlFor="report-description" className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
+            Details for reviewers (optional)
           </label>
           <textarea
+            id="report-description"
             rows={3}
-            maxLength={1000}
+            maxLength={2000}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe visibility conditions, physical irritation, wind direction, suspected emission sources, or duration of episode..."
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition"
+            placeholder="Describe what you saw, duration, smell, colour, wind direction, or landmarks..."
+            className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#103C32]/20 focus:border-[#103C32]"
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-stone-700 uppercase tracking-wider mb-1.5">
-            Attach Photographic Evidence
-          </label>
-          <PhotoUpload onUploadComplete={(url) => setImageUrl(url)} />
-          <p className="text-[11px] text-stone-400 mt-1">
-            Submitted images are stored permanently for official case audit trails and downloadable PDF reports.
-          </p>
+        {/* Optional collapsible measurement fields */}
+        <div className="rounded-xl border border-[#DCE7DF] bg-[#F7FAF8] p-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => setHasMeasurement((v) => !v)}
+            aria-expanded={hasMeasurement}
+            className="w-full flex items-center justify-between text-left text-xs font-semibold text-[#103C32]"
+          >
+            <span>I have a measurement (optional)</span>
+            <span className="text-[#087C68]">{hasMeasurement ? 'Hide −' : 'Add +'}</span>
+          </button>
+
+          {hasMeasurement && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#DCE7DF]">
+              {category === 'air' ? (
+                <div>
+                  <label htmlFor="report-pollutant" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                    Pollutant
+                  </label>
+                  <select
+                    id="report-pollutant"
+                    value={pollutant}
+                    onChange={(e) => setPollutant(e.target.value as Pollutant | '')}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 bg-white text-stone-900"
+                  >
+                    <option value="">Choose pollutant…</option>
+                    <option value="PM2.5">PM2.5 (µg/m³)</option>
+                    <option value="PM10">PM10 (µg/m³)</option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="report-unit" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                    Unit
+                  </label>
+                  <input
+                    id="report-unit"
+                    type="text"
+                    value={measurementUnit}
+                    onChange={(e) => setMeasurementUnit(e.target.value)}
+                    placeholder={category === 'noise' ? 'dB(A)' : category === 'water' ? 'NTU / pH' : 'unit'}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 bg-white text-stone-900"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="report-value" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                  Measured value
+                </label>
+                <input
+                  id="report-value"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={reportedValue}
+                  onChange={(e) => setReportedValue(e.target.value)}
+                  placeholder="Enter non-negative number"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 bg-white text-stone-900"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="report-source" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                  Device / source (optional)
+                </label>
+                <input
+                  id="report-source"
+                  type="text"
+                  value={measurementSource}
+                  onChange={(e) => setMeasurementSource(e.target.value)}
+                  placeholder="e.g. handheld monitor, lab test"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 bg-white text-stone-900"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="report-avg" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                  Averaging window (optional)
+                </label>
+                <select
+                  id="report-avg"
+                  value={averagingPeriod}
+                  onChange={(e) => setAveragingPeriod(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-stone-300 bg-white text-stone-900"
+                >
+                  <option value="">Spot reading / unspecified</option>
+                  <option value="24h">24-hour average</option>
+                  <option value="1h">1-hour average</option>
+                  <option value="spot">Instantaneous spot check</option>
+                </select>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="pt-3 border-t border-stone-100 flex items-center justify-between">
+        {/* Step 5: Optional Photo Evidence */}
+        <div>
+          <span className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
+            4. Photo Evidence (optional)
+          </span>
+          <PhotoUpload onFileSelected={setSelectedFile} disabled={submitting} />
+        </div>
+
+        <div className="pt-3 border-t border-[#E9EFEA] flex items-center justify-between gap-3">
           <Button
             type="button"
             variant="ghost"
             onClick={() => router.back()}
             disabled={submitting}
-            className="text-stone-600 hover:text-stone-900"
+            className="text-[#4F665B]"
           >
             Cancel
           </Button>
           <Button
             type="submit"
             disabled={submitting}
-            className="bg-emerald-800 hover:bg-emerald-900 text-white px-6 font-semibold shadow-sm"
+            className="bg-[#FFB67D] hover:bg-[#ffa863] text-[#103C32] px-6 py-2.5 rounded-full font-semibold shadow-xs"
           >
-            {submitting ? 'Submitting Case...' : 'Submit Incident Report'}
+            {submitting ? 'Submitting report…' : 'Submit Report'}
           </Button>
         </div>
       </form>

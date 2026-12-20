@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
-import { createEvent } from '@/lib/db';
+import { DbError, createEvent } from '@/lib/db';
 import { AddEventSchema } from '@/lib/schemas';
 import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
 
@@ -8,13 +8,12 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // Authorization check: Officer or Admin required
   const user = await getAuthenticatedUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
   if (!isOfficerOrAdmin(user.role)) {
-    return fail('Forbidden: Only authorized officers can log corrective actions', 403, 'FORBIDDEN');
+    return fail('Forbidden: Only authorized officers can log corrective actions or notes', 403, 'FORBIDDEN');
   }
 
   const { id } = await params;
@@ -27,22 +26,23 @@ export async function POST(
 
   const parsed = AddEventSchema.safeParse(body);
   if (!parsed.success) {
-    return fail('Invalid input', 400, 'VALIDATION');
+    return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
   }
 
-  const res = await createEvent(id, {
-    kind: 'action',
-    text: parsed.data.text,
-    imageUrl: parsed.data.imageUrl ?? null,
-  });
-
-  if (res === null) {
-    return fail('Not found', 404, 'NOT_FOUND');
+  try {
+    const ev = await createEvent(id, {
+      kind: parsed.data.kind,
+      text: parsed.data.text,
+      visibility: parsed.data.kind === 'note' ? 'internal' : parsed.data.visibility,
+      imageUrl: parsed.data.imageUrl ?? null,
+      actorId: user.id,
+      actorRole: user.role,
+    });
+    return ok(ev, 'Created', 201);
+  } catch (err) {
+    if (err instanceof DbError) {
+      return fail(err.message, err.status, err.code);
+    }
+    return fail('Failed to record case event.', 500, 'INTERNAL');
   }
-
-  if (res === 'CLOSED') {
-    return fail('Case is closed', 409, 'BAD_TRANSITION');
-  }
-
-  return ok(res, 'Created', 201);
 }

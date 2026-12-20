@@ -1,45 +1,65 @@
-import { createClient } from '@supabase/supabase-js';
+import { getBrowserSupabase } from '@/lib/supabase/browser';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseKey =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  '';
+export class ApiError extends Error {
+  status: number;
+  code?: string;
 
-const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-let authHeader: Record<string, string> = {};
-
-if (supabase) {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (session?.access_token) {
-    authHeader = {
-      Authorization: `Bearer ${session.access_token}`,
-    };
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
   }
 }
 
-const res = await fetch(path, {
+function isSameOriginRelative(path: string): boolean {
+  return path.startsWith('/') && !path.startsWith('//');
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!isSameOriginRelative(path)) {
+    throw new ApiError('Only same-origin relative API paths are allowed.', 400, 'INVALID_URL');
+  }
+
+  const supabase = getBrowserSupabase();
+  const headers = new Headers(init?.headers);
+
+  // Only set JSON content-type when sending a non-FormData body
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  if (!isFormData && !headers.has('Content-Type') && init?.body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (supabase && !headers.has('Authorization')) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (session?.access_token) {
+      headers.set('Authorization', `Bearer ${session.access_token}`);
+    }
+  }
+
+  const res = await fetch(path, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeader,
-      ...init?.headers,
-    },
+    headers,
+    cache: init?.cache ?? 'no-store',
   });
+
   const text = await res.text();
-  let json: { success?: boolean; data?: T; error?: string };
+  let json: { success?: boolean; data?: T; error?: string; code?: string };
   try {
     json = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(`Unexpected response from server (${res.status})`);
+    throw new ApiError(`Unexpected response from server (${res.status})`, res.status, 'BAD_RESPONSE');
   }
+
   if (!res.ok || !json.success) {
-    throw new Error(json.error ?? `Request failed (${res.status})`);
+    throw new ApiError(
+      json.error ?? `Request failed (${res.status})`,
+      res.status,
+      json.code
+    );
   }
   return json.data as T;
 }

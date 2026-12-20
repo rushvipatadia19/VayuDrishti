@@ -5,146 +5,115 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 
 interface PhotoUploadProps {
-  onUploadComplete: (url: string | null) => void;
+  onFileSelected: (file: File | null) => void;
+  onLegacyUrlComplete?: (url: string | null) => void;
+  disabled?: boolean;
 }
 
-export function PhotoUpload({ onUploadComplete }: PhotoUploadProps) {
+const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Honest evidence picker:
+ * - Never persists data URLs or pretends a local file is "verified".
+ * - Passes the selected File to the parent so it uploads privately via POST /api/evidence
+ *   after the case record is created (or cleanly lets the user submit without a photo).
+ */
+export function PhotoUpload({
+  onFileSelected,
+  onLegacyUrlComplete,
+  disabled = false,
+}: PhotoUploadProps) {
   const [preview, setPreview] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [fileName, setFileName] = useState<string>('');
+  const [fileSizeLabel, setFileSizeLabel] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
 
-  const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setError('Please choose a valid image file (JPEG, PNG, WebP).');
+    if (!ALLOWED_TYPES.has(file.type)) {
+      setError('Please choose a JPEG, PNG, or WebP image file.');
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setError('File exceeds 10MB limit.');
+    if (file.size <= 0 || file.size > MAX_BYTES) {
+      setError('File size must be under 10 MB.');
       return;
     }
 
     setError(null);
-    setSuccess(false);
-
-    // Show temporary local preview
-    const objectUrl = URL.createObjectURL(file);
-    setPreview(objectUrl);
-
-    // If Cloudinary is configured, upload to persist URL
-    if (cloudName && uploadPreset) {
-      setUploading(true);
-      try {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('upload_preset', uploadPreset);
-
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!res.ok) {
-          throw new Error('Cloudinary rejected upload');
-        }
-
-        const data = await res.json();
-        if (data.secure_url) {
-          setSuccess(true);
-          onUploadComplete(data.secure_url);
-        } else {
-          throw new Error('No secure URL returned');
-        }
-      } catch (err: unknown) {
-        setError('Could not upload image to cloud storage. You can continue without the photo.');
-        onUploadComplete(null);
-      } finally {
-        setUploading(false);
-      }
-    } else {
-      // If no cloud credentials, read file as local data URL for immediate hackathon PDF inclusion
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const dataUrl = reader.result as string;
-        setSuccess(true);
-        onUploadComplete(dataUrl);
-      };
-      reader.readAsDataURL(file);
-    }
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(URL.createObjectURL(file));
+    setFileName(file.name);
+    setFileSizeLabel(`${(file.size / 1024).toFixed(0)} KB`);
+    onFileSelected(file);
+    onLegacyUrlComplete?.(null);
   }
 
   function handleClear() {
+    if (preview) URL.revokeObjectURL(preview);
     setPreview(null);
-    setSuccess(false);
+    setFileName('');
+    setFileSizeLabel('');
     setError(null);
-    onUploadComplete(null);
+    onFileSelected(null);
+    onLegacyUrlComplete?.(null);
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {!preview ? (
-        <label className="flex flex-col items-center justify-center w-full h-32 px-4 transition bg-stone-50 border-2 border-stone-300 border-dashed rounded-lg cursor-pointer hover:bg-stone-100 hover:border-emerald-600">
-          <div className="flex flex-col items-center justify-center pt-5 pb-6">
-            <svg
-              className="w-8 h-8 mb-2 text-stone-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-              />
+        <label className="flex flex-col items-center justify-center w-full h-28 px-4 transition bg-[#F7FAF8] border-2 border-[#C8DDD0] border-dashed rounded-xl cursor-pointer hover:bg-[#EEF6F1] hover:border-[#103C32]">
+          <div className="flex flex-col items-center justify-center text-center">
+            <svg className="w-7 h-7 mb-1.5 text-[#3B5B4E]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <p className="text-xs text-stone-600 font-medium">
-              Click to upload photo evidence <span className="text-stone-400">(PNG, JPG up to 10MB)</span>
+            <p className="text-xs text-[#103C32] font-medium">
+              Attach photo evidence <span className="text-[#5B7066] font-normal">(optional · JPG, PNG, WebP · max 10 MB)</span>
+            </p>
+            <p className="text-[11px] text-[#6B8076] mt-0.5">
+              Stored privately once submitted (marked unverified pending officer review).
             </p>
           </div>
           <input
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             className="hidden"
             onChange={handleFileChange}
-            disabled={uploading}
+            disabled={disabled}
           />
         </label>
       ) : (
-        <div className="relative rounded-lg overflow-hidden border border-stone-200 bg-stone-50 p-2 flex items-center gap-3">
+        <Card className="rounded-xl border-[#C8DDD0] bg-[#F7FAF8] p-2.5 flex items-center gap-3">
           <img
             src={preview}
-            alt="Evidence preview"
-            className="w-16 h-16 object-cover rounded border border-stone-300"
+            alt="Selected evidence preview"
+            className="w-14 h-14 object-cover rounded-lg border border-[#C8DDD0]"
           />
           <div className="flex-1 min-w-0">
-            <div className="text-xs font-semibold text-stone-800">
-              {uploading ? 'Uploading to cloud...' : success ? 'Evidence image verified' : 'Selected image'}
-            </div>
-            <div className="text-[11px] text-stone-500 truncate">
-              {uploading ? 'Uploading...' : success ? 'Ready for incident audit report' : 'Preparing...'}
+            <div className="text-xs font-semibold text-[#103C32] truncate">{fileName}</div>
+            <div className="text-[11px] text-[#5B7066]">
+              {fileSizeLabel} · Ready to attach (unverified)
             </div>
           </div>
           <Button
             type="button"
             variant="ghost"
             onClick={handleClear}
-            className="text-xs text-rose-600 hover:text-rose-800 hover:bg-rose-50"
+            disabled={disabled}
+            className="text-xs text-rose-700 hover:text-rose-900 hover:bg-rose-50"
           >
             Remove
           </Button>
-        </div>
+        </Card>
       )}
 
       {error && (
-        <p className="text-xs text-rose-700 font-medium">{error}</p>
+        <p role="alert" className="text-xs text-rose-700 font-medium">
+          {error}
+        </p>
       )}
     </div>
   );

@@ -3,9 +3,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import type { Incident, Reading, StationSummary } from '@/lib/types';
+import type { Incident, PublicIncidentSummary, Reading, StationSummary } from '@/lib/types';
 import type { NewsItem } from '@/app/api/news/route';
 import { useAuth } from '@/lib/AuthContext';
+import { api } from '@/lib/api';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
 import { Skeleton } from '@/components/ui/Skeleton';
 
@@ -167,14 +168,15 @@ function TrendChart({
 }
 
 export function DashboardView() {
-  const { user, role, loading: authLoading } = useAuth();
+  const { user, role, isDemoSession, loading: authLoading } = useAuth();
   const isOfficerOrAdmin = Boolean(user) && !authLoading && (role === 'officer' || role === 'admin');
 
   const [stations, setStations] = useState<StationSummary[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
   const [pm25Readings, setPm25Readings] = useState<Reading[]>([]);
   const [pm10Readings, setPm10Readings] = useState<Reading[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [myIncidents, setMyIncidents] = useState<Incident[]>([]);
+  const [communityIncidents, setCommunityIncidents] = useState<PublicIncidentSummary[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [days, setDays] = useState<7 | 14 | 30>(14);
   const [updateTab, setUpdateTab] = useState<'reports' | 'community' | 'bulletins'>('reports');
@@ -184,14 +186,20 @@ export function DashboardView() {
   const [loadingStations, setLoadingStations] = useState(true);
   const [loadingReadings, setLoadingReadings] = useState(false);
 
-  // Initial load: stations, incidents, bulletins in parallel
+  // Initial load: stations, public community summary, bulletins, and authenticated personal reports
   useEffect(() => {
     let active = true;
+    const personalPromise =
+      user && !isDemoSession
+        ? api<Incident[]>('/api/me/incidents').catch(() => [])
+        : Promise.resolve<Incident[]>([]);
+
     Promise.all([
       fetch('/api/stations').then((r) => r.json()).catch(() => null),
       fetch('/api/incidents').then((r) => r.json()).catch(() => null),
       fetch('/api/news').then((r) => r.json()).catch(() => null),
-    ]).then(([stnJson, incJson, newsJson]) => {
+      personalPromise,
+    ]).then(([stnJson, commJson, newsJson, mine]) => {
       if (!active) return;
       if (stnJson?.success && Array.isArray(stnJson.data) && stnJson.data.length > 0) {
         setStations(stnJson.data);
@@ -200,18 +208,19 @@ export function DashboardView() {
           stnJson.data[0];
         setSelectedStationId(preferred.id);
       }
-      if (incJson?.success && Array.isArray(incJson.data)) {
-        setIncidents(incJson.data);
+      if (commJson?.success && Array.isArray(commJson.data)) {
+        setCommunityIncidents(commJson.data);
       }
       if (newsJson?.success && Array.isArray(newsJson.data)) {
         setNews(newsJson.data);
       }
+      setMyIncidents(mine);
       setLoadingStations(false);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [user?.id]);
 
   // Load PM2.5 + PM10 readings whenever station or window changes
   useEffect(() => {
@@ -241,10 +250,12 @@ export function DashboardView() {
     [stations, selectedStationId]
   );
 
-  // Build week strip anchored to latest reading date (or dataset end Nov 2019)
+  // Build week strip anchored strictly to real latest reading timestamp (no hardcoded 2019 fallback)
   const weekDays = useMemo(() => {
-    const anchorStr = activeStation?.measuredAt || '2019-11-14T00:00:00.000Z';
+    const anchorStr = activeStation?.measuredAt;
+    if (!anchorStr) return [];
     const anchor = new Date(anchorStr);
+    if (Number.isNaN(anchor.getTime())) return [];
     anchor.setUTCDate(anchor.getUTCDate() - 3 + weekOffset * 7);
     const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     return Array.from({ length: 7 }, (_, i) => {
@@ -258,9 +269,9 @@ export function DashboardView() {
     });
   }, [activeStation, weekOffset]);
 
-  const activeCount = incidents.filter((i) => i.status !== 'closed').length;
-  const closedCount = incidents.filter((i) => i.status === 'closed').length;
-  const closedPct = incidents.length > 0 ? Math.round((closedCount / incidents.length) * 100) : 0;
+  const activeCount = myIncidents.filter((i) => i.status !== 'closed').length;
+  const closedCount = myIncidents.filter((i) => i.status === 'closed').length;
+  const closedPct = myIncidents.length > 0 ? Math.round((closedCount / myIncidents.length) * 100) : 0;
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_336px] gap-5 items-start">
@@ -354,7 +365,7 @@ export function DashboardView() {
                   <span className="text-xs font-normal text-[#6B8076] ml-1">µg/m³</span>
                 </div>
                 <div className="text-xs text-[#6B8076] mt-2">
-                  Fine particles · {activeStation ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
+                  Fine particles · {activeStation?.pm25MeasuredAt ? formatDateOnly(activeStation.pm25MeasuredAt) : activeStation?.measuredAt ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
                 </div>
               </div>
               <MiniBars values={pm25Readings.map((r) => r.value)} color="#1B7A54" />
@@ -387,7 +398,7 @@ export function DashboardView() {
                   <span className="text-xs font-normal text-[#6B8076] ml-1">µg/m³</span>
                 </div>
                 <div className="text-xs text-[#6B8076] mt-2">
-                  Coarse &amp; fine · {activeStation ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
+                  Coarse &amp; fine · {activeStation?.pm10MeasuredAt ? formatDateOnly(activeStation.pm10MeasuredAt) : activeStation?.measuredAt ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
                 </div>
               </div>
               <MiniBars values={pm10Readings.map((r) => r.value)} color="#D98245" />
@@ -414,7 +425,7 @@ export function DashboardView() {
             <div className="flex items-end justify-between gap-2">
               <div>
                 <div className="text-[28px] font-bold tracking-tight tabular-nums text-[#103C32] leading-none">
-                  {incidents.length}
+                  {myIncidents.length}
                 </div>
                 <div className="text-xs text-[#6B8076] mt-2">
                   {activeCount} active · {closedCount} closed
@@ -517,9 +528,9 @@ export function DashboardView() {
             </Link>
           </div>
 
-          {incidents.length === 0 ? (
+          {myIncidents.length === 0 ? (
             <div className="py-8 text-center text-sm text-[#5B7066]">
-              No reports yet.{' '}
+              No reports submitted under your account yet.{' '}
               <Link href="/report" className="font-semibold text-[#14553D] underline">
                 Report an issue
               </Link>{' '}
@@ -538,7 +549,7 @@ export function DashboardView() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0F4F1]">
-                  {incidents.slice(0, 5).map((inc) => {
+                  {myIncidents.slice(0, 5).map((inc) => {
                     const pill = getStatusPill(inc.status);
                     return (
                       <tr key={inc.id} className="hover:bg-[#F7FAF8] transition-colors">
@@ -582,7 +593,7 @@ export function DashboardView() {
         <section className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-[17px] font-semibold text-[#103C32]">
-              {weekDays[3]?.monthYear || 'November 2019'}
+              {weekDays[3]?.monthYear || 'No dated readings'}
             </h2>
             <div className="flex items-center gap-1.5">
               <button
@@ -707,10 +718,40 @@ export function DashboardView() {
                   </a>
                 ))
               )
-            ) : incidents.length === 0 ? (
-              <p className="text-xs text-[#6B8076] py-3">No recent updates yet.</p>
+            ) : updateTab === 'community' ? (
+              communityIncidents.length === 0 ? (
+                <p className="text-xs text-[#6B8076] py-3">No public community updates yet.</p>
+              ) : (
+                communityIncidents.slice(0, 3).map((inc) => {
+                  const pill = getStatusPill(inc.status);
+                  return (
+                    <Link
+                      key={inc.id}
+                      href={`/cases/${encodeURIComponent(inc.id)}`}
+                      className="flex items-start gap-3 p-1.5 rounded-xl hover:bg-[#F7FAF8] transition-colors"
+                    >
+                      <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs shrink-0 ${pill.cls}`} aria-hidden="true">
+                        ●
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#103C32] truncate">
+                          {pill.label} · {inc.areaLabel}
+                        </div>
+                        <div className="text-xs text-[#5B7066] line-clamp-2 mt-0.5">
+                          {inc.title}
+                        </div>
+                        <div className="text-[11px] text-[#7D9187] mt-0.5">
+                          {formatDateTime(inc.createdAt)}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })
+              )
+            ) : myIncidents.length === 0 ? (
+              <p className="text-xs text-[#6B8076] py-3">No updates on your reports yet.</p>
             ) : (
-              incidents.slice(0, 3).map((inc) => {
+              myIncidents.slice(0, 3).map((inc) => {
                 const pill = getStatusPill(inc.status);
                 return (
                   <Link

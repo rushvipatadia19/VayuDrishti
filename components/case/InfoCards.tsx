@@ -47,16 +47,18 @@ export function InfoCards({
     );
   }
 
-  // Card 1: Current AQI
-  const aqiBucket = analysis.aqiBucket ?? 'Moderate';
-  let aqiColor: 'green' | 'yellow' | 'orange' | 'red' | 'maroon' = 'yellow';
+  // Card 1: Current PM sub-index
+  const aqiBucket = analysis.aqiBucket ?? 'Unavailable';
+  let aqiColor: 'green' | 'yellow' | 'orange' | 'red' | 'maroon' | 'grey' = 'grey';
   if (aqiBucket === 'Good' || aqiBucket === 'Satisfactory') aqiColor = 'green';
-  if (aqiBucket === 'Poor') aqiColor = 'orange';
-  if (aqiBucket === 'Very Poor') aqiColor = 'red';
-  if (aqiBucket === 'Severe') aqiColor = 'maroon';
+  else if (aqiBucket === 'Moderate') aqiColor = 'yellow';
+  else if (aqiBucket === 'Poor') aqiColor = 'orange';
+  else if (aqiBucket === 'Very Poor') aqiColor = 'red';
+  else if (aqiBucket === 'Severe') aqiColor = 'maroon';
 
   // Card 2: Limit Check
-  const { observed, limit, ratio, exceeded, standard, averagingPeriod } = analysis.threshold;
+  const { observed, limit, ratio, exceeded, standard, averagingPeriod, comparisonStatus, comparisonReason } =
+    analysis.threshold;
 
   // Card 3: Anomaly / z-score
   const isAnomaly = analysis.isAnomaly;
@@ -65,7 +67,7 @@ export function InfoCards({
   // Card 4: Quality
   const quality = analysis.dataQuality;
   const qualityColor: 'green' | 'yellow' | 'red' | 'grey' =
-    quality === 'valid' ? 'green' : quality === 'stale' ? 'yellow' : 'red';
+    quality === 'valid' ? 'green' : quality === 'stale' ? 'yellow' : quality === 'missing' || quality === 'insufficient_data' ? 'grey' : 'red';
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -103,21 +105,32 @@ export function InfoCards({
             Observed vs Limit
           </span>
           <Badge
-            label={exceeded ? 'Exceeds limit' : 'Within limit'}
-            color={exceeded ? 'red' : 'green'}
+            label={
+              comparisonStatus === 'exceeded'
+                ? 'Above limit'
+                : comparisonStatus === 'at_threshold'
+                ? 'At threshold'
+                : comparisonStatus === 'within_limit'
+                ? 'Within limit'
+                : 'Insufficient data'
+            }
+            color={exceeded === true ? 'red' : comparisonStatus === 'at_threshold' ? 'yellow' : exceeded === false ? 'green' : 'grey'}
           />
         </div>
         <div className="my-2">
           <div className="text-2xl font-bold font-mono text-gray-900">
-            {ratio}× <span className="text-xs text-gray-500 font-sans font-normal">the daily limit</span>
+            {ratio !== null ? `${ratio}×` : '—'}{' '}
+            <span className="text-xs text-gray-500 font-sans font-normal">
+              {ratio !== null ? 'of reference limit' : 'awaiting comparable data'}
+            </span>
           </div>
         </div>
         <div className="text-[11px] text-gray-600 space-y-0.5">
           <p className="font-mono">
-            {observed} µg/m³ vs {limit} µg/m³
+            {observed !== null ? `${observed} µg/m³` : 'No reading'} vs {limit !== null ? `${limit} µg/m³` : 'N/A'}
           </p>
           <p className="text-gray-400 text-[10px]">
-            {standard} ({averagingPeriod})
+            {standard} {averagingPeriod ? `(${averagingPeriod})` : ''} · {comparisonReason}
           </p>
         </div>
       </Card>
@@ -129,17 +142,21 @@ export function InfoCards({
             Anomaly Status
           </span>
           <Badge
-            label={isAnomaly ? 'Unusual' : 'Normal range'}
-            color={isAnomaly ? 'red' : 'green'}
+            label={z === null ? 'Unavailable' : isAnomaly ? 'Unusual' : 'Normal range'}
+            color={z === null ? 'grey' : isAnomaly ? 'red' : 'green'}
           />
         </div>
         <div className="my-2">
           <div className="text-2xl font-bold font-mono text-gray-900">
-            z: {z > 0 ? `+${z}` : z}
+            {z === null ? 'N/A' : `z: ${z > 0 ? `+${z}` : z}`}
           </div>
         </div>
         <span className="text-[11px] text-gray-600 block">
-          {isAnomaly ? 'Statistically elevated for this station' : 'Within typical seasonal variation'}
+          {z === null
+            ? 'Prior baseline insufficient or constant'
+            : isAnomaly
+            ? 'Statistically unusual vs prior baseline (human review)'
+            : 'Within prior baseline variation'}
         </span>
       </Card>
 

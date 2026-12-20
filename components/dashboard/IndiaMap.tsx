@@ -120,17 +120,17 @@ export function IndiaMap({
           </div>
           <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
             <span style="background-color: ${bandColor}; color: #ffffff; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 11px;">
-              AQI ${stn.aqi ?? 'N/A'}
+              PM2.5 sub-index ${stn.aqi ?? 'N/A'}
             </span>
             <span style="color: #44403c; font-weight: 600;">
-              ${stn.aqiBucket ?? 'Unknown'}
+              ${stn.aqiBucket ?? 'Unavailable'}
             </span>
           </div>
           <div style="font-size: 11px; color: #57534e; border-top: 1px solid #e7e5e4; padding-top: 4px;">
             <div>PM2.5: <b>${stn.latestPm25 ?? 'N/A'} µg/m³</b></div>
             <div>PM10: <b>${stn.latestPm10 ?? 'N/A'} µg/m³</b></div>
             <div style="color: #a8a29e; font-size: 10px; margin-top: 4px;">
-              Measured: ${new Date(stn.measuredAt).toLocaleDateString('en-IN')} (Historical baseline)
+              Measured: ${stn.measuredAt ? new Date(stn.measuredAt).toLocaleDateString('en-IN') : 'Date unavailable'} (Historical baseline)
             </div>
           </div>
         </div>

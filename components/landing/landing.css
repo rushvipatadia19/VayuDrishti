@@ -1,0 +1,203 @@
+/* Scoped styles for VayuDrishti · A Living Ecosystem public landing page.
+   Strictly prefixed under .vayu-living-root so dashboard, login, and case routes are untouched. */
+
+.vayu-living-root {
+  --vayu-forest: #073f35;
+  --vayu-forest-deep: #04251f;
+  --vayu-emerald: #087c68;
+  --vayu-ivory: #f5f5ed;
+  --vayu-ivory-muted: rgba(245, 245, 237, 0.8);
+  --vayu-peach: #ffab79;
+  --vayu-peach-hover: #ffba90;
+  --vayu-midnight: #071f2b;
+  --vayu-ink: #082b24;
+
+  font-family: var(--font-dm-sans), 'DM Sans', system-ui, -apple-system, sans-serif;
+  color: var(--vayu-ivory);
+  background-color: var(--vayu-forest-deep);
+  position: relative;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+.vayu-serif {
+  font-family: var(--font-cormorant), 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.vayu-serif-italic {
+  font-family: var(--font-cormorant), 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+
+/* Opening headline matching 1122x700 reference scale */
+.vayu-hero-title {
+  font-size: clamp(2.85rem, 6.6vw, 6.25rem);
+  line-height: 0.96;
+  letter-spacing: -0.024em;
+  color: var(--vayu-ivory);
+  text-shadow: 0 2px 28px rgba(3, 24, 20, 0.55);
+}
+
+.vayu-section-title {
+  font-size: clamp(2.5rem, 5.4vw, 5.1rem);
+  line-height: 0.98;
+  letter-spacing: -0.022em;
+  color: var(--vayu-ivory);
+  text-shadow: 0 2px 24px rgba(3, 20, 18, 0.5);
+}
+
+/* High-contrast directional scrims so typography stays WCAG AA/AAA readable over sunlit water & sky */
+.vayu-scrim-hero {
+  background: radial-gradient(
+      ellipse 56% 78% at 18% 48%,
+      rgba(3, 24, 20, 0.68) 0%,
+      rgba(3, 24, 20, 0.38) 55%,
+      rgba(3, 24, 20, 0) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(3, 20, 17, 0.62) 0%,
+      rgba(3, 20, 17, 0.28) 44%,
+      rgba(3, 20, 17, 0) 70%
+    );
+}
+
+.vayu-scrim-explorer {
+  background: linear-gradient(
+    180deg,
+    rgba(3, 22, 20, 0.72) 0%,
+    rgba(3, 22, 20, 0.28) 38%,
+    rgba(3, 22, 20, 0.22) 62%,
+    rgba(3, 22, 20, 0.76) 100%
+  );
+}
+
+.vayu-scrim-sunset {
+  background: linear-gradient(
+    90deg,
+    rgba(4, 18, 16, 0.82) 0%,
+    rgba(4, 18, 16, 0.56) 38%,
+    rgba(4, 18, 16, 0.16) 66%,
+    rgba(4, 18, 16, 0) 88%
+  ),
+  linear-gradient(
+    180deg,
+    rgba(4, 18, 16, 0.42) 0%,
+    rgba(4, 18, 16, 0.0) 25%,
+    rgba(4, 18, 16, 0.0) 78%,
+    rgba(4, 18, 16, 0.45) 100%
+  );
+}
+
+.vayu-scrim-header {
+  background: linear-gradient(
+    180deg,
+    rgba(4, 26, 22, 0.72) 0%,
+    rgba(4, 26, 22, 0.42) 65%,
+    rgba(4, 26, 22, 0) 100%
+  );
+}
+
+.vayu-btn-peach {
+  background-color: var(--vayu-peach);
+  color: var(--vayu-ink);
+  border-radius: 9999px;
+  font-weight: 600;
+  transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.vayu-btn-peach:hover {
+  background-color: var(--vayu-peach-hover);
+  box-shadow: 0 8px 24px rgba(255, 171, 121, 0.28);
+}
+
+.vayu-btn-peach:focus-visible {
+  outline: 2px solid var(--vayu-ivory);
+  outline-offset: 3px;
+}
+
+.vayu-btn-outline {
+  border: 1px solid rgba(245, 245, 237, 0.68);
+  color: var(--vayu-ivory);
+  border-radius: 9999px;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.vayu-btn-outline:hover {
+  background-color: rgba(245, 245, 237, 0.14);
+  border-color: var(--vayu-ivory);
+}
+
+.vayu-btn-outline:focus-visible {
+  outline: 2px solid var(--vayu-peach);
+  outline-offset: 3px;
+}
+
+/* Anchored shoreline pin pulse (respects reduced motion) */
+@keyframes vayu-pin-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.75;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.1);
+    opacity: 0;
+  }
+}
+
+.vayu-pin-halo {
+  animation: vayu-pin-pulse 2.6s ease-out infinite;
+}
+
+/* Safe area bottom padding for mobile */
+.vayu-safe-bottom {
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+}
+
+/* Refine the global floating assistant button on the public landing page so it blends cleanly */
+.vayu-living-root ~ div.fixed.bottom-6.right-6 {
+  bottom: 1.25rem;
+  right: 1.25rem;
+}
+
+.vayu-living-root ~ div.fixed.bottom-6.right-6 > button {
+  background-color: rgba(4, 29, 25, 0.58) !important;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(245, 245, 237, 0.28) !important;
+  color: rgba(245, 245, 237, 0.92) !important;
+  font-size: 0.8rem !important;
+  padding: 0.55rem 0.95rem !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25) !important;
+}
+
+.vayu-living-root ~ div.fixed.bottom-6.right-6 > button:hover {
+  background-color: rgba(7, 63, 53, 0.85) !important;
+  border-color: rgba(255, 171, 121, 0.65) !important;
+}
+
+/* Strictly honor prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .vayu-living-root *,
+  .vayu-living-root *::before,
+  .vayu-living-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Ensure the Leaflet map inside dark night section has crisp readable chrome */
+.vayu-night-map .leaflet-container {
+  background: #0b2633;
+  font-family: var(--font-dm-sans), 'DM Sans', sans-serif;
+}

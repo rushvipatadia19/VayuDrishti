@@ -14,6 +14,14 @@ interface RouteContext {
  * Retrieves the latest cached research for an incident
  */
 export async function GET(req: NextRequest, context: RouteContext) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) {
+    return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
+  }
+  if (!isOfficerOrAdmin(user.role)) {
+    return fail('Forbidden: Case research records are restricted to officers', 403, 'FORBIDDEN');
+  }
+
   const { id } = await context.params;
   if (!id) {
     return fail('Incident ID required', 400, 'VALIDATION');
@@ -69,21 +77,22 @@ export async function POST(req: NextRequest, context: RouteContext) {
     return fail('Incident not found', 404, 'NOT_FOUND');
   }
 
-  // Check if we have recent research and forceRefresh is false
+  const { incident, analysis } = incidentData;
+  const fingerprint = `v2:${incident.category}:${incident.pollutant ?? 'none'}:${incident.locationName}:${incident.reportedValue ?? 'none'}:${incident.status}`;
+
+  // Reuse cached research only if fingerprint matches current case state
   if (!forceRefresh) {
     const existingResearch = await getLatestResearch(id);
-    if (existingResearch) {
+    if (existingResearch && existingResearch.fingerprint === fingerprint) {
       return ok(existingResearch, 'Retrieved cached incident research');
     }
   }
-
-  const { incident, analysis } = incidentData;
 
   try {
     const researchResult = await performIncidentResearch(incident, analysis);
     const saved = await saveIncidentResearch(id, {
       ...researchResult,
-      fingerprint: `${incident.pollutant}:${incident.locationName}:${incident.reportedValue ?? 'none'}`,
+      fingerprint,
     });
 
     return ok(saved, 'Research completed successfully');

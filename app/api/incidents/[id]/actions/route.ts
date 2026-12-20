@@ -1,0 +1,97 @@
+import { NextRequest } from 'next/server';
+import { ok, fail } from '@/lib/response';
+import {
+  DbError,
+  createCorrectiveAction,
+  listCorrectiveActions,
+  updateCorrectiveAction,
+} from '@/lib/db';
+import { CreateCorrectiveActionSchema, UpdateCorrectiveActionSchema } from '@/lib/schemas';
+import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
+  if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
+
+  const { id } = await params;
+  try {
+    const data = await listCorrectiveActions(id);
+    return ok(data);
+  } catch (err) {
+    if (err instanceof DbError) return fail(err.message, err.status, err.code);
+    return fail('Failed to load corrective tasks.', 500, 'INTERNAL');
+  }
+}
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
+  if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
+
+  const { id } = await params;
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return fail('Invalid JSON body.', 400, 'VALIDATION');
+  }
+
+  const parsed = CreateCorrectiveActionSchema.safeParse(body);
+  if (!parsed.success) {
+    return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
+  }
+
+  try {
+    const created = await createCorrectiveAction(id, parsed.data, {
+      id: user.id,
+      role: user.role,
+    });
+    return ok(created, 'Created', 201);
+  } catch (err) {
+    if (err instanceof DbError) return fail(err.message, err.status, err.code);
+    return fail('Failed to create task.', 500, 'INTERNAL');
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const user = await getAuthenticatedUser(req);
+  if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
+  if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return fail('Invalid JSON body.', 400, 'VALIDATION');
+  }
+
+  const taskId = typeof (body as { taskId?: unknown })?.taskId === 'string'
+    ? (body as { taskId: string }).taskId
+    : '';
+  if (!taskId) return fail('taskId is required.', 400, 'VALIDATION');
+
+  const parsed = UpdateCorrectiveActionSchema.safeParse(body);
+  if (!parsed.success) {
+    return fail(parsed.error.issues[0]?.message || 'Invalid input', 400, 'VALIDATION');
+  }
+
+  try {
+    const updated = await updateCorrectiveAction(taskId, parsed.data, {
+      id: user.id,
+      role: user.role,
+    });
+    return ok(updated);
+  } catch (err) {
+    if (err instanceof DbError) return fail(err.message, err.status, err.code);
+    return fail('Failed to update task.', 500, 'INTERNAL');
+  }
+}

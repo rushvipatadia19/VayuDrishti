@@ -1,7 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Incident, CaseEvent, Analysis, Reading, IncidentResearch } from '@/lib/types';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import type {
+  Analysis,
+  CaseEvent,
+  CaseEvidence,
+  CorrectiveAction,
+  Incident,
+  IncidentResearch,
+  Reading,
+  StaffProfile,
+} from '@/lib/types';
+import { api } from '@/lib/api';
+import { getStandardsForCategory } from '@/lib/standards';
 import { CaseHeader } from './CaseHeader';
 import { InfoCards } from './InfoCards';
 import { CaseReadingsChart } from './CaseReadingsChart';
@@ -12,43 +24,88 @@ import { StatusControl } from './StatusControl';
 import { Timeline } from './Timeline';
 import { generateCasePdf } from '@/lib/pdf';
 import { Button } from '@/components/ui/Button';
-import { useAuth } from '@/lib/AuthContext';
+import { Card } from '@/components/ui/Card';
 
 interface CaseViewProps {
+  viewerScope?: 'owner' | 'officer';
   initialIncident: Incident;
   initialEvents: CaseEvent[];
   initialAnalysis: Analysis | null;
   initialResearch?: IncidentResearch | null;
   readings: Reading[];
+  initialTasks?: CorrectiveAction[];
+  tasksSchemaReady?: boolean;
+  initialEvidence?: CaseEvidence[];
+  evidenceSchemaReady?: boolean;
+  onRefresh?: () => void;
 }
 
 export function CaseView({
+  viewerScope = 'owner',
   initialIncident,
   initialEvents,
   initialAnalysis,
   initialResearch = null,
   readings: initialReadings,
+  initialTasks = [],
+  tasksSchemaReady = true,
+  initialEvidence = [],
+  onRefresh,
 }: CaseViewProps) {
-  const { accessToken } = useAuth();
+  const isOfficer = viewerScope === 'officer';
+
   const [incident, setIncident] = useState<Incident>(initialIncident);
   const [events, setEvents] = useState<CaseEvent[]>(initialEvents);
   const [analysis, setAnalysis] = useState<Analysis | null>(initialAnalysis);
   const [research, setResearch] = useState<IncidentResearch | null>(initialResearch);
   const [readings] = useState<Reading[]>(initialReadings);
+  const [tasks, setTasks] = useState<CorrectiveAction[]>(initialTasks);
+  const [evidence] = useState<CaseEvidence[]>(initialEvidence);
+  const [staff, setStaff] = useState<StaffProfile[]>([]);
+
   const [analyzing, setAnalyzing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-
+  const [assignSaving, setAssignSaving] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskDue, setNewTaskDue] = useState('');
+  const [newTaskAssignee, setNewTaskAssignee] = useState('');
+  const [taskSaving, setTaskSaving] = useState(false);
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setIncident(initialIncident);
+    setEvents(initialEvents);
+    setAnalysis(initialAnalysis);
+    setResearch(initialResearch);
+    setTasks(initialTasks);
+  }, [initialIncident, initialEvents, initialAnalysis, initialResearch, initialTasks]);
+
+  useEffect(() => {
+    if (!isOfficer) return;
+    api<StaffProfile[]>('/api/officer/staff')
+      .then((res) => setStaff(res || []))
+      .catch(() => null);
+  }, [isOfficer]);
+
   async function refreshCaseFromServer() {
-    const res = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`);
-    if (!res.ok) return;
-    const json = await res.json();
-    if (json.success && json.data?.incident) {
-      setIncident(json.data.incident);
-      if (Array.isArray(json.data.events)) setEvents(json.data.events);
-      if (json.data.analysis) setAnalysis(json.data.analysis);
+    if (onRefresh) {
+      onRefresh();
+      return;
+    }
+    try {
+      const json = await api<{
+        incident?: Incident;
+        events?: CaseEvent[];
+        analysis?: Analysis | null;
+        tasks?: CorrectiveAction[];
+      }>(`/api/incidents/${encodeURIComponent(incident.id)}`);
+      if (json.incident) setIncident(json.incident);
+      if (Array.isArray(json.events)) setEvents(json.events);
+      if (json.analysis !== undefined) setAnalysis(json.analysis);
+      if (Array.isArray(json.tasks)) setTasks(json.tasks);
+    } catch {
+      // ignore
     }
   }
 
@@ -57,24 +114,106 @@ export function CaseView({
     setAnalyzing(true);
     setActionError(null);
     try {
-      const res = await fetch('/api/analyze', {
+      const data = await api<Analysis>('/api/analyze', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
         body: JSON.stringify({ incidentId: incident.id }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || 'Analysis failed');
-      }
-      setAnalysis(json.data);
+      setAnalysis(data);
       await refreshCaseFromServer();
-    } catch (err: unknown) {
+    } catch (err) {
       setActionError((err as Error).message);
     } finally {
       setAnalyzing(false);
+    }
+  }
+
+  async function handleAssignOwner(officerId: string) {
+    setAssignSaving(true);
+    setActionError(null);
+    try {
+      const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ assignedOfficerId: officerId || null }),
+      });
+      setIncident(updated);
+      await refreshCaseFromServer();
+    } catch (err) {
+      setActionError((err as Error).message);
+    } finally {
+      setAssignSaving(false);
+    }
+  }
+
+  async function handleToggleFlag(field: 'isUrgent' | 'monitoringRequired', nextVal: boolean) {
+    setActionError(null);
+    try {
+      const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ [field]: nextVal }),
+      });
+      setIncident(updated);
+    } catch (err) {
+      setActionError((err as Error).message);
+    }
+  }
+
+  async function handleCreateTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newTaskTitle.trim() || taskSaving) return;
+    setTaskSaving(true);
+    setActionError(null);
+    try {
+      const created = await api<CorrectiveAction>(
+        `/api/incidents/${encodeURIComponent(incident.id)}/actions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: newTaskTitle.trim(),
+            dueDate: newTaskDue || null,
+            assigneeId: newTaskAssignee || null,
+          }),
+        }
+      );
+      setTasks((prev) => [created, ...prev]);
+      setNewTaskTitle('');
+      setNewTaskDue('');
+      setNewTaskAssignee('');
+    } catch (err) {
+      setActionError((err as Error).message);
+    } finally {
+      setTaskSaving(false);
+    }
+  }
+
+  async function handleToggleTask(task: CorrectiveAction) {
+    const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
+    setActionError(null);
+    try {
+      const updated = await api<CorrectiveAction>(
+        `/api/incidents/${encodeURIComponent(incident.id)}/actions`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            taskId: task.id,
+            status: nextStatus,
+            expectedRevision: task.revision,
+          }),
+        }
+      );
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err) {
+      setActionError((err as Error).message);
+    }
+  }
+
+  async function handleOpenEvidence(evId: string) {
+    try {
+      const res = await api<{ signedUrl: string }>(`/api/evidence/${encodeURIComponent(evId)}`);
+      if (res.signedUrl) {
+        window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      setActionError((err as Error).message);
     }
   }
 
@@ -87,139 +226,357 @@ export function CaseView({
         incident,
         events,
         analysis,
-        research,
+        research: isOfficer ? research : null,
         readings,
       });
     } catch {
-      setPdfError('Failed to generate PDF report. Please verify image and network status.');
+      setPdfError('Failed to generate PDF report.');
     } finally {
       setPdfGenerating(false);
     }
   }
 
+  const refStandards = getStandardsForCategory(incident.category);
+  const primaryStd = refStandards[0];
+  const isAir = incident.category === 'air';
+
   return (
-    <div className="space-y-6">
-      {/* Top Action Bar with PDF Export */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-xl border border-stone-200 shadow-sm">
-        <div>
-          <div className="text-xs text-stone-500 font-mono">
-            CASE RECORD · ID: {incident.id}
-          </div>
-          <div className="text-sm font-semibold text-stone-800">
-            {incident.title}
+    <div className="space-y-5">
+      {/* Top Action Bar */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-2xl border border-[#DCE7DF] shadow-xs">
+        <div className="min-w-0">
+          <Link href="/cases" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+            ← {isOfficer ? 'Back to case queue' : 'Back to my reports'}
+          </Link>
+          <div className="text-[11px] text-[#6B8076] font-mono mt-0.5 truncate">
+            CASE {incident.id} · {incident.category.toUpperCase()}
           </div>
         </div>
 
         <div className="flex items-center gap-3 w-full sm:w-auto">
-          {pdfError && (
-            <span className="text-xs text-rose-600 font-medium">{pdfError}</span>
-          )}
+          {pdfError && <span className="text-xs text-rose-700 font-medium">{pdfError}</span>}
           <Button
             type="button"
             onClick={handleDownloadPdf}
             disabled={pdfGenerating}
-            className="w-full sm:w-auto bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold px-4 py-2 flex items-center justify-center gap-2 rounded-lg shadow-sm transition"
+            className="w-full sm:w-auto bg-[#103C32] hover:bg-[#0c2f27] text-white text-xs font-semibold px-4 py-2 rounded-full"
           >
-            {pdfGenerating ? (
-              <>
-                <svg className="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                </svg>
-                <span>Generating Audit PDF...</span>
-              </>
-            ) : (
-              <>
-                <svg className="w-4 h-4 text-stone-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                <span>Download Complete Report (PDF)</span>
-              </>
-            )}
+            {pdfGenerating ? 'Generating PDF…' : 'Download Case PDF'}
           </Button>
         </div>
       </div>
 
-      {/* Case Header & Workflow Progress Stepper */}
+      {/* Case Header & Progress Stepper */}
       <CaseHeader incident={incident} />
 
-      {/* 4 Infographic Cards */}
-      <InfoCards analysis={analysis} loading={analyzing} />
-
-      {/* Evidence Photograph Banner (If attached) */}
-      {incident.imageUrl && (
-        <div className="p-4 bg-white border border-stone-200 rounded-xl flex flex-col md:flex-row gap-4 items-center">
-          <img
-            src={incident.imageUrl}
-            alt="Uploaded incident evidence"
-            className="w-full md:w-56 h-36 object-cover rounded-lg border border-stone-300 shadow-inner"
-          />
-          <div className="flex-1 text-xs space-y-1.5 text-stone-600">
-            <div className="font-semibold text-stone-900 text-sm">
-              Attached Incident Photographic Evidence
-            </div>
-            <div>
-              <span className="font-semibold">Observation Location:</span> {incident.locationName}
-              {incident.lat && incident.lng ? ` (${incident.lat.toFixed(4)}°N, ${incident.lng.toFixed(4)}°E)` : ''}
-            </div>
-            <div>
-              <span className="font-semibold">Reported Pollutant:</span> {incident.pollutant} (Observed value: {incident.reportedValue ?? 'Not specified'} µg/m³)
-            </div>
-            <div className="text-stone-400 text-[11px] pt-1">
-              Permanent evidence record · Preserved in case chain of custody and embedded into generated audit PDFs.
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Historical Station Baseline & 3-Day Forecast Chart */}
-      <CaseReadingsChart
-        readings={readings}
-        forecast={analysis?.forecast}
-        pollutant={incident.pollutant}
-        limit={analysis?.threshold?.limit ?? (incident.pollutant === 'PM10' ? 100 : 60)}
-        loading={false}
-        error={null}
-        onRetry={() => {}}
-      />
-
-      {/* Explainable Statutory Analysis Panel */}
-      <AnalysisPanel
-        analysis={analysis}
-        onAnalyze={handleAnalyze}
-        analyzing={analyzing}
-      />
-
-      {/* Incident-Specific Web Research, Historical Comparison & Evidence-Based Actions */}
-      <IncidentResearchPanel
-        incidentId={incident.id}
-        initialResearch={research}
-        onResearchCompleted={(newRes) => setResearch(newRes)}
-      />
-
       {actionError && (
-        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+        <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
           {actionError}
         </div>
       )}
 
-      {/* Case Status Transition Control (Officer/Admin only) */}
-      <StatusControl
-        incident={incident}
-        onStatusUpdated={async (updated) => {
-          setIncident(updated);
-          await refreshCaseFromServer();
-        }}
-      />
+      {/* EcoSignal-inspired Two-Column Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_336px] gap-5 items-start">
+        {/* Primary Column */}
+        <div className="space-y-5 min-w-0">
+          {/* Quantitative cards ONLY for air cases with numeric data */}
+          {isAir ? (
+            <InfoCards analysis={analysis} loading={analyzing} />
+          ) : (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#087C68]">
+                Complaint-Based Case ({incident.category})
+              </div>
+              <h2 className="text-base font-semibold text-[#103C32] mt-1">
+                Awaiting field verification
+              </h2>
+              <p className="text-xs text-[#5B7066] mt-1">
+                PM2.5/PM10 charts and thresholds do not apply to {incident.category} complaints. Assign a field officer to verify site conditions and attach evidence.
+              </p>
+            </Card>
+          )}
 
-      {/* Corrective Action Form for Officers */}
-      <ActionForm
-        incident={incident}
-        onEventAdded={(ev) => setEvents((prev) => [ev, ...prev])}
-      />
+          {/* Evidence Pack */}
+          {(incident.imageUrl || evidence.length > 0) && (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
+              <h2 className="text-sm font-semibold text-[#103C32]">Attached Evidence (Unverified)</h2>
+              {incident.imageUrl && (
+                <div className="flex flex-col sm:flex-row gap-4 items-start">
+                  <img
+                    src={incident.imageUrl}
+                    alt="User-submitted incident attachment"
+                    className="w-full sm:w-48 h-32 object-cover rounded-xl border border-[#DCE7DF]"
+                  />
+                  <div className="text-xs text-[#5B7066] space-y-1">
+                    <div className="font-semibold text-[#103C32]">Legacy attachment URL</div>
+                    <div>Pending officer review — automated check does not verify authenticity.</div>
+                  </div>
+                </div>
+              )}
+              {evidence.length > 0 && (
+                <div className="divide-y divide-[#EEF3EF]">
+                  {evidence.map((ev) => (
+                    <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#103C32] truncate">{ev.originalName}</div>
+                        <div className="text-[11px] text-[#6B8076]">
+                          {(ev.sizeBytes / 1024).toFixed(0)} KB · {ev.verificationState}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEvidence(ev.id)}
+                        className="px-3 py-1 rounded-full bg-[#EFF5F1] text-[#103C32] font-semibold hover:bg-[#DDF0E6]"
+                      >
+                        Open (5m link) ↗
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
 
-      {/* Complete Audit Trail Timeline */}
-      <Timeline events={events} />
+          {/* Historical Station Baseline Chart (Air only!) */}
+          {isAir && incident.pollutant && (
+            <CaseReadingsChart
+              readings={readings}
+              forecast={analysis?.forecast}
+              pollutant={incident.pollutant}
+              limit={analysis?.threshold?.limit ?? (incident.pollutant === 'PM10' ? 100 : 60)}
+              loading={false}
+              error={null}
+              onRetry={() => {}}
+            />
+          )}
+
+          {/* Explainable Screening Analysis */}
+          <AnalysisPanel
+            analysis={analysis}
+            onAnalyze={handleAnalyze}
+            analyzing={analyzing}
+          />
+
+          {/* Corrective Task Checklist (Officer only, separate from CaseStatus) */}
+          {isOfficer && (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#103C32]">Corrective Task Checklist</h2>
+                  <p className="text-[11px] text-[#5B7066]">
+                    Completing a task does not automatically close the case.
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-[#5B7066]">
+                  {tasks.filter((t) => t.status === 'completed').length} / {tasks.length} complete
+                </span>
+              </div>
+
+              {!tasksSchemaReady ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  Run <code className="font-mono">002_ecosignal_integration.sql</code> in Supabase to enable persistent corrective task checklists.
+                </div>
+              ) : (
+                <>
+                  {incident.status !== 'closed' && (
+                    <form onSubmit={handleCreateTask} className="grid grid-cols-1 sm:grid-cols-[1fr_140px_140px_auto] gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={newTaskTitle}
+                        onChange={(e) => setNewTaskTitle(e.target.value)}
+                        placeholder="Add corrective task…"
+                        className="px-3 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                      />
+                      <input
+                        type="date"
+                        value={newTaskDue}
+                        onChange={(e) => setNewTaskDue(e.target.value)}
+                        aria-label="Due date"
+                        className="px-2.5 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                      />
+                      <select
+                        value={newTaskAssignee}
+                        onChange={(e) => setNewTaskAssignee(e.target.value)}
+                        aria-label="Task assignee"
+                        className="px-2.5 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                      >
+                        <option value="">Unassigned</option>
+                        {staff.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.displayName}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        type="submit"
+                        disabled={taskSaving || !newTaskTitle.trim()}
+                        className="bg-[#103C32] text-white text-xs px-3.5 py-2 rounded-full"
+                      >
+                        Add
+                      </Button>
+                    </form>
+                  )}
+
+                  {tasks.length === 0 ? (
+                    <p className="text-xs text-[#6B8076]">No corrective tasks recorded yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-[#EEF3EF]">
+                      {tasks.map((t) => {
+                        const done = t.status === 'completed';
+                        return (
+                          <li key={t.id} className="py-2.5 flex items-center gap-3 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={done}
+                              onChange={() => handleToggleTask(t)}
+                              aria-label={`Mark ${t.title} as ${done ? 'pending' : 'completed'}`}
+                              className="w-4 h-4 accent-[#103C32]"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className={done ? 'line-through text-[#6B8076]' : 'font-medium text-[#103C32]'}>
+                                {t.title}
+                              </div>
+                              <div className="text-[11px] text-[#6B8076]">
+                                {t.assigneeName || 'Unassigned'}
+                                {t.dueDate ? ` · Due ${t.dueDate}` : ''}
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+            </Card>
+          )}
+
+          {/* Officer-Only Research Panel */}
+          {isOfficer && (
+            <IncidentResearchPanel
+              incidentId={incident.id}
+              initialResearch={research}
+              onResearchCompleted={(newRes) => setResearch(newRes)}
+            />
+          )}
+
+          {/* Officer Controls */}
+          {isOfficer && (
+            <>
+              <StatusControl
+                incident={incident}
+                onStatusUpdated={async (updated) => {
+                  setIncident(updated);
+                  await refreshCaseFromServer();
+                }}
+              />
+              <ActionForm
+                incident={incident}
+                onEventAdded={(ev) => setEvents((prev) => [ev, ...prev])}
+              />
+            </>
+          )}
+
+          {/* Timeline */}
+          <Timeline events={events} />
+        </div>
+
+        {/* Secondary Sidebar Column */}
+        <aside className="space-y-4 w-full">
+          {/* What to do now */}
+          <div className="rounded-[22px] bg-[#103C32] text-white p-5 space-y-2.5">
+            <div className="text-[11px] uppercase tracking-wider text-[#B0EFD1] font-semibold">
+              Human-in-the-loop guidance
+            </div>
+            <h2 className="text-lg font-serif font-normal">What to do now</h2>
+            <p className="text-xs text-[#DCEBE4] leading-relaxed">
+              {analysis?.nextStep ||
+                (incident.status === 'open'
+                  ? 'Assign an officer and move this case to Under review after verifying the submitted details.'
+                  : incident.status === 'under_review'
+                  ? 'Verify evidence on-site, run screening if compatible air data exists, and log any corrective action.'
+                  : incident.status === 'action_taken'
+                  ? 'Confirm follow-up results before closing with a documented resolution note.'
+                  : 'This case is closed and locked.')}
+            </p>
+          </div>
+
+          {/* Case Ownership & Flags (Officer only) */}
+          {isOfficer && (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
+              <h2 className="text-sm font-semibold text-[#103C32]">Case Owner &amp; Flags</h2>
+              <div>
+                <label htmlFor="case-owner-select" className="block text-[11px] text-[#5B7066] mb-1">
+                  Assigned officer
+                </label>
+                <select
+                  id="case-owner-select"
+                  disabled={assignSaving}
+                  value={incident.assignedOfficerId || ''}
+                  onChange={(e) => handleAssignOwner(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                >
+                  <option value="">Unassigned</option>
+                  {staff.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.displayName} ({st.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[#103C32] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(incident.isUrgent)}
+                  onChange={(e) => handleToggleFlag('isUrgent', e.target.checked)}
+                  className="accent-rose-700"
+                />
+                <span>Flag as urgent (needs action)</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[#103C32] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(incident.monitoringRequired)}
+                  onChange={(e) => handleToggleFlag('monitoringRequired', e.target.checked)}
+                  className="accent-[#087C68]"
+                />
+                <span>Follow-up monitoring scheduled</span>
+              </label>
+            </Card>
+          )}
+
+          {/* Cited Reference Standard */}
+          {primaryStd && (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
+              <div className="text-[11px] uppercase tracking-wider text-[#087C68] font-semibold">
+                Reference Standard
+              </div>
+              <h2 className="text-base font-semibold text-[#103C32]">{primaryStd.name}</h2>
+              <p className="text-xs text-[#5B7066]">{primaryStd.thresholdText}</p>
+              <div className="text-[11px] text-[#6B8076]">{primaryStd.version}</div>
+              <div className="flex flex-col gap-2 pt-1">
+                <a
+                  href={primaryStd.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-center px-3.5 py-2 rounded-full bg-[#EFF5F1] text-[#103C32] text-xs font-semibold hover:bg-[#DDF0E6]"
+                >
+                  Open primary document ↗
+                </a>
+                {isOfficer && (
+                  <Link
+                    href={`/compliance?standard=${encodeURIComponent(primaryStd.id)}`}
+                    className="text-center text-xs text-[#087C68] font-medium hover:underline"
+                  >
+                    Open in compliance library →
+                  </Link>
+                )}
+              </div>
+            </Card>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

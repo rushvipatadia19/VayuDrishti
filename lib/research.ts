@@ -119,9 +119,8 @@ async function runTavilySearch(apiKey: string, query: string): Promise<TavilyRes
  * Programmatically generate 2-3 bounded queries matching the actual incident facts
  */
 function buildSearchQueries(incident: Incident, analysis?: Analysis | null): string[] {
-  const pollutant = incident.pollutant;
+  const pollutant = incident.pollutant ?? incident.category.toUpperCase();
   const loc = incident.locationName;
-  const val = incident.reportedValue ? `${incident.reportedValue} ug/m3` : '';
 
   // Extract key source / activity clues from title and description
   const textCorpus = `${incident.title} ${incident.description || ''}`.toLowerCase();
@@ -148,62 +147,25 @@ function buildSearchQueries(incident: Incident, analysis?: Analysis | null): str
 }
 
 /**
- * Fallback synthesizer if OpenRouter LLM call fails or times out
+ * Honest limited fallback when OpenRouter synthesis is unavailable or unconfigured.
+ * Never fabricates historical incidents, notices issued, or reported outcomes!
  */
 function buildFallbackSynthesis(
   incident: Incident,
   sources: ResearchSource[],
-  limitations: string[]
+  _limitations: string[]
 ): {
   summary: string;
   similarIncidents: SimilarIncidentCase[];
   recommendedActions: ActionPlanRecommendation[];
 } {
-  const isExceeded = (incident.reportedValue ?? 0) > (incident.pollutant === 'PM10' ? 100 : 60);
-
-  const fallbackIncidents: SimilarIncidentCase[] = sources.slice(0, 2).map((s, idx) => ({
-    title: s.title || `Documented Incident Ref #${idx + 1}`,
-    location: incident.locationName,
-    timePeriod: s.publishedAt ? s.publishedAt.substring(0, 10) : 'Recent Records',
-    pollutant: incident.pollutant,
-    conditions: `Elevated ${incident.pollutant} levels recorded in vicinity`,
-    authorityInvolved: s.publisher || 'CPCB / State Pollution Control Board',
-    documentedResponse: 'Environmental surveillance, source inspection, and adherence to statutory emission standards.',
-    reportedOutcome: 'Compliance notice issued and monitoring intensified.',
-    relevance: `Shares the same pollutant (${incident.pollutant}) and regional operational context.`,
-    limitations: 'Reported through public notice; detailed facility-level operational logs not attached.',
-    citationIds: [s.id],
-  }));
-
-  const fallbackActions: ActionPlanRecommendation[] = [
-    {
-      priority: 'High',
-      action: `Verify ${incident.pollutant} sensor calibration and conduct field inspection at ${incident.locationName}.`,
-      why: `The reported reading (${incident.reportedValue ?? 'elevated'} µg/m³) indicates a potential deviation requiring on-ground verification before regulatory enforcement.`,
-      incidentEvidence: `Reported value of ${incident.reportedValue ?? 'high'} µg/m³ against CPCB 24-hr standard.`,
-      historicalOrGuidanceEvidence: sources.length > 0 ? `Consistent with monitoring protocols documented in ${sources[0].title}.` : 'Standard CPCB inspection protocol.',
-      citationIds: sources.length > 0 ? [sources[0].id] : [],
-      suggestedRole: 'Pollution Control Field Officer',
-      preconditionsAndLimitations: 'Requires field officer physical dispatch and calibrated portable monitoring equipment.',
-      verificationStep: 'Compare localized handheld particulate detector measurements with fixed CAAQMS station telemetry.',
-    },
-    {
-      priority: 'Medium',
-      action: `Issue advisory or inspection summons to potential source operators within a 2 km radius.`,
-      why: 'Historical enforcement actions demonstrate that localized inspections deter illegal burning and non-compliant stack emissions.',
-      incidentEvidence: `Incident title: "${incident.title}" at ${incident.locationName}.`,
-      historicalOrGuidanceEvidence: sources.length > 1 ? `Referenced in administrative proceedings: ${sources[1].title}.` : 'Statutory provisions of the Air Act 1981.',
-      citationIds: sources.length > 1 ? [sources[1].id] : [],
-      suggestedRole: 'Regional Environmental Officer',
-      preconditionsAndLimitations: 'Source origin must be verified by field inspection; do not presume liability without physical survey.',
-      verificationStep: 'Inspect fuel receipts, operational logs, and fugitive dust suppression systems.',
-    },
-  ];
-
   return {
-    summary: `Web research retrieved ${sources.length} verifiable source(s) addressing ${incident.pollutant} pollution management and regulatory precedents. Evidence indicates that localized ${incident.title} incidents require rapid sensor verification followed by source perimeter checks under CPCB statutory protocols.`,
-    similarIncidents: fallbackIncidents,
-    recommendedActions: fallbackActions,
+    summary:
+      sources.length > 0
+        ? `Retrieved ${sources.length} public web source(s) for "${incident.title}". Automated synthesis is currently unavailable; review the retrieved excerpts directly below before drawing conclusions.`
+        : `No comparable public web sources were retrieved for "${incident.title}".`,
+    similarIncidents: [],
+    recommendedActions: [],
   };
 }
 
@@ -409,7 +371,7 @@ RULES:
         title: String(sim.title || 'Comparable Event').slice(0, 150),
         location: String(sim.location || incident.locationName).slice(0, 100),
         timePeriod: String(sim.timePeriod || 'Historical Record').slice(0, 60),
-        pollutant: String(sim.pollutant || incident.pollutant).slice(0, 30),
+        pollutant: String(sim.pollutant || incident.pollutant || incident.category).slice(0, 30),
         conditions: String(sim.conditions || 'Elevated particulate concentration').slice(0, 200),
         authorityInvolved: String(sim.authorityInvolved || 'Pollution Control Board').slice(0, 100),
         documentedResponse: String(sim.documentedResponse || 'Site surveillance and compliance audit').slice(0, 300),
@@ -442,7 +404,7 @@ RULES:
     return {
       summary: String(parsed.summary || 'Evidence synthesis completed.').slice(0, 600),
       similarIncidents: validatedSimilar,
-      recommendedActions: validatedActions.length > 0 ? validatedActions : buildFallbackSynthesis(incident, validSources, limitations).recommendedActions,
+      recommendedActions: validatedActions,
       sources: validSources,
       limitations: combinedLimitations,
     };

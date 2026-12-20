@@ -108,7 +108,7 @@ export function StationPanel({
         {/* Measurement timestamp */}
         <div className="text-[11px] text-gray-500 flex items-center gap-1.5 font-mono">
           <span>🕒 Measured:</span>
-          <span>{formatDate(station.measuredAt)}</span>
+          <span>{station.measuredAt ? formatDate(station.measuredAt) : 'Timestamp unavailable'}</span>
         </div>
 
         {/* 30-Day Line Chart */}
