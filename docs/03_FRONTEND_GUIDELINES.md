@@ -1,4 +1,3 @@
-# VayuDrishti — Remaining Documentation
 
 # 03. Frontend Guidelines
 
@@ -7,7 +6,7 @@
 ## §1 Principles
 
 - Mobile-first: design at 390 px, then scale up.
-- Tailwind 4 tokens only (`app/globals.css` `@theme`). No inline styles, no raw hex, no `tailwind.config.ts`.
+- Tailwind 3 tokens only (tailwind.config.ts).
 - Every data screen has four states: **loading** (Skeleton), **error** (ErrorBanner + retry), **empty** (EmptyState), **data**. Ship all four.
 - All HTTP through `api()` / `useApi()` in `lib/`. No raw `fetch` in components.
 - Use shared primitives: `Button`, `Card`, `Badge`, `EmptyState`, `ErrorBanner`, `Skeleton`. Never a second button style.
@@ -15,30 +14,9 @@
 - Accessibility: labels on every input, `aria-label` on icon-only buttons, `role="alert"` on errors, colour + text always.
 - Neutral language: "potential concern", never blame a named facility.
 
-## §2 Tailwind 4 token setup (`app/globals.css`)
+## §2 Tailwind 3 token setup (`tailwind.config.js`)
 
-```css
-@import "tailwindcss";
-@theme {
-  --color-primary:         #237a3b;
-  --color-primary-hover:   #1b5e2d;
-  --color-accent:          #3aa347;
-  --color-tint:            #ecf9ee;
-  --color-dark-accent:     #14532d;
-  --color-surface:         #ffffff;
-  --color-bg:              #f3f4f6;
-  --color-border:          #e5e7eb;
-  --color-aqi-good:        #1a7a1a;
-  --color-aqi-satisfactory:#4caf50;
-  --color-aqi-moderate:    #f59e0b;
-  --color-aqi-poor:        #f97316;
-  --color-aqi-very-poor:   #ef4444;
-  --color-aqi-severe:      #7b0000;
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --radius-card: 0.75rem;
-}
-```
+Tokens are defined in `tailwind.config.js` under `theme.extend` (colors, fontFamily, borderRadius), not in a CSS `@theme` block. `app/globals.css` only contains the three `@tailwind` directives plus base body styles.
 
 Use token classes: `bg-primary`, `text-dark-accent`, `rounded-card`. Never `bg-[#237a3b]`.
 

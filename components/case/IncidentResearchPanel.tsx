@@ -5,6 +5,7 @@ import { IncidentResearch, ResearchSource, SimilarIncidentCase, ActionPlanRecomm
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { formatDateTime } from '@/lib/format';
+import { useAuth } from '@/lib/AuthContext';
 
 interface IncidentResearchPanelProps {
   incidentId: string;
@@ -17,6 +18,7 @@ export function IncidentResearchPanel({
   initialResearch,
   onResearchCompleted,
 }: IncidentResearchPanelProps) {
+  const { accessToken } = useAuth();
   const [research, setResearch] = useState<IncidentResearch | null>(initialResearch);
   const [loading, setLoading] = useState(false);
   const [stage, setStage] = useState<string>('');
@@ -39,7 +41,10 @@ export function IncidentResearchPanel({
     try {
       const res = await fetch(`/api/incidents/${incidentId}/research`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ forceRefresh }),
       });
 
