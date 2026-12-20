@@ -10,7 +10,10 @@ export async function POST(
 ) {
   // Authorization check: Officer or Admin required
   const user = await getAuthenticatedUser(req);
-  if (user && !isOfficerOrAdmin(user.role)) {
+  if (!user) {
+    return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
+  }
+  if (!isOfficerOrAdmin(user.role)) {
     return fail('Forbidden: Only authorized officers can log corrective actions', 403, 'FORBIDDEN');
   }
 

@@ -7,22 +7,21 @@ export default async function CasePage(props: {
 }) {
   const resolvedParams = await props.params;
   const id = resolvedParams?.id;
-  console.log(`[CasePage] Rendering case for id: "${id}"`);
 
   if (!id) {
-    console.log('[CasePage] No id found in params, triggering notFound()');
     notFound();
   }
 
   const result = await getIncident(id);
-  console.log(`[CasePage] getIncident("${id}") returned:`, result ? 'FOUND' : 'NULL');
-
   if (!result) {
     notFound();
   }
 
-  const readings = await getReadings(result.incident.stationId, result.incident.pollutant, 30);
-  const research = await getLatestResearch(id);
+  // Fetch independent data concurrently instead of sequentially
+  const [readings, research] = await Promise.all([
+    getReadings(result.incident.stationId, result.incident.pollutant, 30),
+    getLatestResearch(id),
+  ]);
 
   return (
     <CaseView

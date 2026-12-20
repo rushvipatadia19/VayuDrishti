@@ -1,0 +1,165 @@
+'use client';
+
+import React, { useState } from 'react';
+import type { CaseStatus, Incident } from '@/lib/types';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { useAuth } from '@/lib/AuthContext';
+
+const ALLOWED_TRANSITIONS: Record<CaseStatus, CaseStatus[]> = {
+  open: ['under_review'],
+  under_review: ['action_taken', 'open'],
+  action_taken: ['closed', 'under_review'],
+  closed: [],
+};
+
+const STATUS_LABEL: Record<CaseStatus, string> = {
+  open: 'Open',
+  under_review: 'Under review',
+  action_taken: 'Action taken',
+  closed: 'Closed',
+};
+
+interface StatusControlProps {
+  incident: Incident;
+  onStatusUpdated: (updated: Incident) => void;
+}
+
+export function StatusControl({ incident, onStatusUpdated }: StatusControlProps) {
+  const { user, role, accessToken } = useAuth();
+  const [targetStatus, setTargetStatus] = useState<CaseStatus | ''>('');
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const isOfficerOrAdmin = Boolean(user) && (role === 'officer' || role === 'admin');
+  const nextOptions = ALLOWED_TRANSITIONS[incident.status] ?? [];
+
+  if (!isOfficerOrAdmin) {
+    return null;
+  }
+
+  if (incident.status === 'closed' || nextOptions.length === 0) {
+    return (
+      <Card className="p-4 border-[#DDE7DF] bg-[#FFFFFF]">
+        <div className="text-xs font-semibold text-[#50665C] uppercase tracking-wider">
+          Case Status
+        </div>
+        <p className="text-sm text-[#162D24] mt-1">
+          This case is <strong>Closed</strong> and locked against further transitions.
+        </p>
+      </Card>
+    );
+  }
+
+  const requiresReason =
+    targetStatus === 'closed' ||
+    (incident.status === 'under_review' && targetStatus === 'open') ||
+    (incident.status === 'action_taken' && targetStatus === 'under_review');
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!targetStatus || saving) return;
+    if (requiresReason && !reason.trim()) {
+      setError('A brief reason is required for closing or reopening a case.');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const res = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({
+          status: targetStatus,
+          reason: reason.trim() || undefined,
+        }),
+      });
+      const json = (await res.json()) as { success?: boolean; data?: Incident; error?: string };
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error || `Failed to update status (${res.status})`);
+      }
+      onStatusUpdated(json.data);
+      setTargetStatus('');
+      setReason('');
+      setNotice(`Status updated to ${STATUS_LABEL[json.data.status]}.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="p-5 border-[#DDE7DF] bg-[#FFFFFF] space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold text-[#162D24]">Update Case Status</h3>
+        <p className="text-xs text-[#50665C]">
+          Current status: <strong>{STATUS_LABEL[incident.status]}</strong>. Only permitted transitions are shown.
+        </p>
+      </div>
+
+      {error && (
+        <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="p-2.5 rounded-lg bg-[#E1F2E8] border border-[#DDE7DF] text-xs text-[#14553D]">
+          {notice}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="next-status" className="block text-xs font-medium text-[#162D24] mb-1">
+              Next status
+            </label>
+            <select
+              id="next-status"
+              value={targetStatus}
+              onChange={(e) => setTargetStatus(e.target.value as CaseStatus | '')}
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DDE7DF] bg-white text-[#162D24] focus:outline-none focus:ring-2 focus:ring-[#14553D]"
+            >
+              <option value="">Select transition…</option>
+              {nextOptions.map((st) => (
+                <option key={st} value={st}>
+                  {STATUS_LABEL[st]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="status-reason" className="block text-xs font-medium text-[#162D24] mb-1">
+              Reason {requiresReason ? '(required)' : '(optional)'}
+            </label>
+            <input
+              id="status-reason"
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Document the basis for this transition"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DDE7DF] bg-white text-[#162D24] focus:outline-none focus:ring-2 focus:ring-[#14553D]"
+            />
+          </div>
+        </div>
+
+        <Button
+          type="submit"
+          disabled={!targetStatus || saving}
+          className="bg-[#14553D] hover:bg-[#0f422f] text-white text-xs"
+        >
+          {saving ? 'Updating…' : 'Save Status Change'}
+        </Button>
+      </form>
+    </Card>
+  );
+}

@@ -8,11 +8,11 @@ import { CaseReadingsChart } from './CaseReadingsChart';
 import { AnalysisPanel } from './AnalysisPanel';
 import { IncidentResearchPanel } from './IncidentResearchPanel';
 import { ActionForm } from './ActionForm';
+import { StatusControl } from './StatusControl';
 import { Timeline } from './Timeline';
 import { generateCasePdf } from '@/lib/pdf';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/AuthContext';
-import { VayuAssistant } from '@/components/chat/VayuAssistant';
 
 interface CaseViewProps {
   initialIncident: Incident;
@@ -29,24 +29,40 @@ export function CaseView({
   initialResearch = null,
   readings: initialReadings,
 }: CaseViewProps) {
-  const { role } = useAuth();
+  const { accessToken } = useAuth();
   const [incident, setIncident] = useState<Incident>(initialIncident);
   const [events, setEvents] = useState<CaseEvent[]>(initialEvents);
   const [analysis, setAnalysis] = useState<Analysis | null>(initialAnalysis);
   const [research, setResearch] = useState<IncidentResearch | null>(initialResearch);
   const [readings] = useState<Reading[]>(initialReadings);
   const [analyzing, setAnalyzing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
+  async function refreshCaseFromServer() {
+    const res = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`);
+    if (!res.ok) return;
+    const json = await res.json();
+    if (json.success && json.data?.incident) {
+      setIncident(json.data.incident);
+      if (Array.isArray(json.data.events)) setEvents(json.data.events);
+      if (json.data.analysis) setAnalysis(json.data.analysis);
+    }
+  }
+
   async function handleAnalyze() {
     if (!incident || analyzing) return;
     setAnalyzing(true);
+    setActionError(null);
     try {
       const res = await fetch('/api/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ incidentId: incident.id }),
       });
       const json = await res.json();
@@ -54,25 +70,9 @@ export function CaseView({
         throw new Error(json.error || 'Analysis failed');
       }
       setAnalysis(json.data);
-
-      // Add analysis event to timeline
-      const now = new Date().toISOString();
-      const firstSentence = (json.data.explanation || '').split('.')[0] + '.';
-      setEvents((prev) => [
-        {
-          id: `ev-${Date.now()}`,
-          incidentId: incident.id,
-          kind: 'analysis',
-          text: firstSentence,
-          imageUrl: null,
-          fromStatus: null,
-          toStatus: null,
-          createdAt: now,
-        },
-        ...prev,
-      ]);
+      await refreshCaseFromServer();
     } catch (err: unknown) {
-      alert((err as Error).message);
+      setActionError((err as Error).message);
     } finally {
       setAnalyzing(false);
     }
@@ -197,6 +197,21 @@ export function CaseView({
         onResearchCompleted={(newRes) => setResearch(newRes)}
       />
 
+      {actionError && (
+        <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          {actionError}
+        </div>
+      )}
+
+      {/* Case Status Transition Control (Officer/Admin only) */}
+      <StatusControl
+        incident={incident}
+        onStatusUpdated={async (updated) => {
+          setIncident(updated);
+          await refreshCaseFromServer();
+        }}
+      />
+
       {/* Corrective Action Form for Officers */}
       <ActionForm
         incident={incident}
@@ -205,22 +220,6 @@ export function CaseView({
 
       {/* Complete Audit Trail Timeline */}
       <Timeline events={events} />
-
-      {/* Context-aware assistant on case page */}
-      <VayuAssistant
-        caseContext={{
-          incidentId: incident.id,
-          title: incident.title,
-          pollutant: incident.pollutant,
-          reportedValue: incident.reportedValue,
-          stationName: incident.locationName,
-          status: incident.status,
-          isAnomaly: analysis?.isAnomaly,
-          standardLimit: analysis?.threshold?.limit,
-          exceeded: analysis?.threshold?.exceeded,
-          explanation: analysis?.explanation,
-        }}
-      />
     </div>
   );
 }
