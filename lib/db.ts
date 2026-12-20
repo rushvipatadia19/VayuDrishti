@@ -11,18 +11,10 @@ import type {
   IncidentResearch,
 } from '@/lib/types';
 import { pm25ToAqi, pm10ToAqi } from '@/lib/aqi';
-import { createClient } from '@supabase/supabase-js';
+import { getAdminSupabase, getAnonServerSupabase } from '@/lib/supabase/server';
 
-// Server-only Supabase client
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey =
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  '';
-
-export const supabase = (supabaseUrl && supabaseAnonKey)
-  ? createClient(supabaseUrl, supabaseAnonKey)
-  : null;
+// Server-only Supabase client (service-role preferred for RLS-protected writes & lookups)
+export const supabase = getAdminSupabase() || getAnonServerSupabase();
 
 export let isSupabaseAvailable = false;
 
