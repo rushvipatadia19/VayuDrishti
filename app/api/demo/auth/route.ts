@@ -37,7 +37,12 @@ export async function POST(req: NextRequest) {
     return fail('Invalid demo credentials.', 401, 'INVALID_CREDENTIALS');
   }
 
-  const cookieVal = createDemoCookieValue(demoUser);
+  let cookieVal: string;
+  try {
+    cookieVal = createDemoCookieValue(demoUser);
+  } catch {
+    return fail('Demo mode is not configured on this server.', 503, 'DEMO_UNCONFIGURED');
+  }
   const res = NextResponse.json({ success: true, data: demoUser }, { status: 200 });
   res.cookies.set(DEMO_COOKIE_NAME, cookieVal, {
     httpOnly: true,

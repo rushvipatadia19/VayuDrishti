@@ -1,9 +1,39 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ok, fail } from '@/lib/response';
+import { getDemoOrAuthUser } from '@/lib/auth';
+
+// In-memory per-instance rate limiter (not distributed across serverless instances)
+const CHAT_RATE_LIMIT = 20;
+const CHAT_RATE_WINDOW_MS = 60_000;
+const MAX_RATE_ENTRIES = 1000;
+const chatRateMap = new Map<string, number[]>();
+
+function isRateLimited(key: string): boolean {
+  const now = Date.now();
+  if (chatRateMap.size >= MAX_RATE_ENTRIES) {
+    for (const [k, timestamps] of chatRateMap) {
+      if (timestamps.every((t) => now - t >= CHAT_RATE_WINDOW_MS)) {
+        chatRateMap.delete(k);
+      }
+    }
+    if (chatRateMap.size >= MAX_RATE_ENTRIES) {
+      const oldest = chatRateMap.keys().next().value;
+      if (oldest) chatRateMap.delete(oldest);
+    }
+  }
+  const recent = (chatRateMap.get(key) ?? []).filter((t) => now - t < CHAT_RATE_WINDOW_MS);
+  if (recent.length >= CHAT_RATE_LIMIT) {
+    chatRateMap.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  chatRateMap.set(key, recent);
+  return false;
+}
 
 const ChatMessageSchema = z.object({
-  role: z.enum(['user', 'assistant', 'system']),
+  role: z.enum(['user', 'assistant']),
   content: z.string().min(1).max(2000),
 });
 
@@ -38,6 +68,13 @@ CRITICAL RULES:
 6. Keep answers concise, factual, and helpful.`;
 
 export async function POST(req: NextRequest) {
+  const user = await getDemoOrAuthUser(req);
+  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
+  const rateKey = user?.id ? `user:${user.id}` : `ip:${clientIp}`;
+  if (isRateLimited(rateKey)) {
+    return fail('Too many chat requests. Please wait a minute before trying again.', 429, 'RATE_LIMITED');
+  }
+
   let body: unknown;
   try {
     body = await req.json();

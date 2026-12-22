@@ -4,6 +4,102 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StationSummary } from '@/lib/types';
 import { NewsItem } from '@/app/api/news/route';
 import { getBand, AqiBucket } from '@/lib/aqi';
+import { safeHttpUrl } from '@/lib/safeUrl';
+
+function buildStationPopup(stn: StationSummary, bandColor: string): HTMLElement {
+  const root = document.createElement('div');
+  root.style.cssText = 'font-family: sans-serif; font-size: 12px; line-height: 1.4; min-width: 180px;';
+
+  const title = document.createElement('div');
+  title.style.cssText = 'font-weight: 700; font-size: 14px; color: #1c1917; margin-bottom: 2px;';
+  title.textContent = stn.name;
+  root.appendChild(title);
+
+  const loc = document.createElement('div');
+  loc.style.cssText = 'color: #78716c; font-size: 11px; margin-bottom: 6px;';
+  loc.textContent = `${stn.city}, ${stn.state}`;
+  root.appendChild(loc);
+
+  const row = document.createElement('div');
+  row.style.cssText = 'display: flex; align-items: center; gap: 6px; margin-bottom: 6px;';
+
+  const badge = document.createElement('span');
+  badge.style.cssText = `background-color: ${bandColor}; color: #ffffff; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 11px;`;
+  badge.textContent = `PM2.5 sub-index ${stn.aqi ?? 'N/A'}`;
+  row.appendChild(badge);
+
+  const bucket = document.createElement('span');
+  bucket.style.cssText = 'color: #44403c; font-weight: 600;';
+  bucket.textContent = stn.aqiBucket ?? 'Unavailable';
+  row.appendChild(bucket);
+  root.appendChild(row);
+
+  const details = document.createElement('div');
+  details.style.cssText = 'font-size: 11px; color: #57534e; border-top: 1px solid #e7e5e4; padding-top: 4px;';
+
+  const pm25 = document.createElement('div');
+  pm25.textContent = 'PM2.5: ';
+  const pm25Val = document.createElement('b');
+  pm25Val.textContent = `${stn.latestPm25 ?? 'N/A'} µg/m³`;
+  pm25.appendChild(pm25Val);
+  details.appendChild(pm25);
+
+  const pm10 = document.createElement('div');
+  pm10.textContent = 'PM10: ';
+  const pm10Val = document.createElement('b');
+  pm10Val.textContent = `${stn.latestPm10 ?? 'N/A'} µg/m³`;
+  pm10.appendChild(pm10Val);
+  details.appendChild(pm10);
+
+  const measured = document.createElement('div');
+  measured.style.cssText = 'color: #a8a29e; font-size: 10px; margin-top: 4px;';
+  const dateStr = stn.measuredAt ? new Date(stn.measuredAt).toLocaleDateString('en-IN') : 'Date unavailable';
+  measured.textContent = `Measured: ${dateStr} (Historical baseline)`;
+  details.appendChild(measured);
+
+  root.appendChild(details);
+  return root;
+}
+
+function buildNewsPopup(item: NewsItem): HTMLElement {
+  const root = document.createElement('div');
+  root.style.cssText = 'font-family: sans-serif; font-size: 12px; line-height: 1.4; max-width: 220px;';
+
+  const tag = document.createElement('span');
+  tag.style.cssText = 'background-color: #0284c7; color: white; padding: 2px 5px; border-radius: 3px; font-size: 9px; font-weight: bold; text-transform: uppercase;';
+  tag.textContent = 'Govt Notification';
+  root.appendChild(tag);
+
+  const title = document.createElement('div');
+  title.style.cssText = 'font-weight: 700; color: #0c4a6e; margin-top: 5px; font-size: 12px;';
+  title.textContent = item.title;
+  root.appendChild(title);
+
+  const meta = document.createElement('div');
+  meta.style.cssText = 'color: #64748b; font-size: 10px; margin-top: 3px;';
+  meta.textContent = `${item.source} · ${new Date(item.publishedAt).toLocaleDateString('en-IN')}`;
+  root.appendChild(meta);
+
+  if (item.isInferredLocation) {
+    const inferred = document.createElement('div');
+    inferred.style.cssText = 'font-size: 10px; color: #475569; margin-top: 5px; font-style: italic;';
+    inferred.textContent = '📍 Approximate location inferred from announcement text';
+    root.appendChild(inferred);
+  }
+
+  const safeHref = safeHttpUrl(item.url);
+  if (safeHref) {
+    const link = document.createElement('a');
+    link.href = safeHref;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.cssText = 'display: inline-block; margin-top: 6px; color: #0369a1; font-weight: 600; text-decoration: underline; font-size: 11px;';
+    link.textContent = 'Read Official PIB Release →';
+    root.appendChild(link);
+  }
+
+  return root;
+}
 
 const BAND_COLORS: Record<AqiBucket, string> = {
   Good: '#10b981',
@@ -98,7 +194,7 @@ export function IndiaMap({
 
     stations.forEach((stn) => {
       const isSelected = stn.id === selectedStationId;
-      const band = getBand(stn.aqi ?? 0);
+      const band = getBand(stn.aqi);
       const bandColor = BAND_COLORS[band.label] || '#10b981';
 
       const marker = L.circleMarker([stn.lat, stn.lng], {
@@ -110,33 +206,7 @@ export function IndiaMap({
         fillOpacity: 0.88,
       });
 
-      const popupHtml = `
-        <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4; min-width: 180px;">
-          <div style="font-weight: 700; font-size: 14px; color: #1c1917; margin-bottom: 2px;">
-            ${stn.name}
-          </div>
-          <div style="color: #78716c; font-size: 11px; margin-bottom: 6px;">
-            ${stn.city}, ${stn.state}
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
-            <span style="background-color: ${bandColor}; color: #ffffff; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-size: 11px;">
-              PM2.5 sub-index ${stn.aqi ?? 'N/A'}
-            </span>
-            <span style="color: #44403c; font-weight: 600;">
-              ${stn.aqiBucket ?? 'Unavailable'}
-            </span>
-          </div>
-          <div style="font-size: 11px; color: #57534e; border-top: 1px solid #e7e5e4; padding-top: 4px;">
-            <div>PM2.5: <b>${stn.latestPm25 ?? 'N/A'} µg/m³</b></div>
-            <div>PM10: <b>${stn.latestPm10 ?? 'N/A'} µg/m³</b></div>
-            <div style="color: #a8a29e; font-size: 10px; margin-top: 4px;">
-              Measured: ${stn.measuredAt ? new Date(stn.measuredAt).toLocaleDateString('en-IN') : 'Date unavailable'} (Historical baseline)
-            </div>
-          </div>
-        </div>
-      `;
-
-      marker.bindPopup(popupHtml);
+      marker.bindPopup(buildStationPopup(stn, bandColor));
       marker.on('click', () => {
         onSelectStation(stn.id);
       });
@@ -166,27 +236,7 @@ export function IndiaMap({
           fillOpacity: 0.9,
         });
 
-        const newsPopupHtml = `
-          <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4; max-width: 220px;">
-            <span style="background-color: #0284c7; color: white; padding: 2px 5px; border-radius: 3px; font-size: 9px; font-weight: bold; text-transform: uppercase;">
-              Govt Notification
-            </span>
-            <div style="font-weight: 700; color: #0c4a6e; margin-top: 5px; font-size: 12px;">
-              ${item.title}
-            </div>
-            <div style="color: #64748b; font-size: 10px; margin-top: 3px;">
-              ${item.source} · ${new Date(item.publishedAt).toLocaleDateString('en-IN')}
-            </div>
-            <div style="font-size: 10px; color: #475569; margin-top: 5px; font-style: italic;">
-              ${item.isInferredLocation ? '📍 Approximate location inferred from announcement text' : ''}
-            </div>
-            <a href="${item.url}" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin-top: 6px; color: #0369a1; font-weight: 600; text-decoration: underline; font-size: 11px;">
-              Read Official PIB Release &rarr;
-            </a>
-          </div>
-        `;
-
-        newsMarker.bindPopup(newsPopupHtml);
+        newsMarker.bindPopup(buildNewsPopup(item));
         newsLayer.addLayer(newsMarker);
       });
   }, [newsItems, showNews, mapReady]);
@@ -237,7 +287,7 @@ export function IndiaMap({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {stations.map((stn) => {
-              const band = getBand(stn.aqi ?? 0);
+              const band = getBand(stn.aqi);
               const bandColor = BAND_COLORS[band.label] || '#10b981';
               return (
                 <div

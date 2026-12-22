@@ -1,4 +1,11 @@
+import { z } from 'zod';
 import precached from '@/data/ai-cache.json';
+
+const ExplainResultSchema = z.object({
+  explanation: z.string().min(1).max(4000),
+  nextStep: z.string().min(1).max(1000),
+  unknowns: z.array(z.string().max(500)).max(20),
+});
 
 const memory = new Map<string, ExplainResult>();
 
@@ -110,17 +117,9 @@ export async function explain(
             throw new Error('bad json from model');
           }
         }
-        if (
-          parsed !== null &&
-          typeof parsed === 'object' &&
-          'explanation' in parsed &&
-          'nextStep' in parsed &&
-          'unknowns' in parsed &&
-          typeof (parsed as Record<string, unknown>).explanation === 'string' &&
-          typeof (parsed as Record<string, unknown>).nextStep === 'string' &&
-          Array.isArray((parsed as Record<string, unknown>).unknowns)
-        ) {
-          const typedParsed = parsed as ExplainResult;
+        const validated = ExplainResultSchema.safeParse(parsed);
+        if (validated.success) {
+          const typedParsed: ExplainResult = validated.data;
           memory.set(key, typedParsed);
           return { result: typedParsed, cacheHit: false, fallback: false };
         }
@@ -153,14 +152,9 @@ export async function explain(
         const content = json.choices?.[0]?.message?.content ?? '';
         const cleaned = content.replace(/```json/g, '').replace(/```/g, '').trim();
         const parsed = JSON.parse(cleaned);
-        if (
-          parsed !== null &&
-          typeof parsed === 'object' &&
-          'explanation' in parsed &&
-          'nextStep' in parsed &&
-          'unknowns' in parsed
-        ) {
-          const typedParsed = parsed as ExplainResult;
+        const validated = ExplainResultSchema.safeParse(parsed);
+        if (validated.success) {
+          const typedParsed: ExplainResult = validated.data;
           memory.set(key, typedParsed);
           return { result: typedParsed, cacheHit: false, fallback: false };
         }

@@ -67,6 +67,8 @@ ALTER TABLE public.case_events
   ADD COLUMN IF NOT EXISTS actor_role TEXT;
 
 -- 6. Atomic status transition RPC (prevents race conditions & missing audit rows)
+-- LEGACY/UNUSED: Replaced by v2_change_incident_status in 004_consolidate_rpcs.sql.
+-- Confirmed lib/db.ts only calls v2_* RPCs; drop these legacy functions once verified in production.
 CREATE OR REPLACE FUNCTION public.change_incident_status(
   p_id UUID,
   p_from TEXT,

@@ -25,6 +25,26 @@ interface StatusControlProps {
   onStatusUpdated: (updated: Incident) => void;
 }
 
+function formatClosureError(rawError: string | undefined, status: number): string {
+  const msg = rawError ?? '';
+  if (msg.includes('INCOMPLETE_TASKS')) {
+    return 'Complete all corrective tasks before closing this case.';
+  }
+  if (msg.includes('ACTION_REQUIRED')) {
+    return 'Record at least one corrective action before closing this case.';
+  }
+  if (msg.includes('REASON_REQUIRED')) {
+    return 'A resolution reason is required before closing this case.';
+  }
+  if (msg.includes('CASE_CLOSED')) {
+    return 'This case is already closed and locked.';
+  }
+  if (status === 409) {
+    return msg || 'The case could not be updated due to a status conflict. Please refresh and try again.';
+  }
+  return 'The case could not be updated. Please try again.';
+}
+
 export function StatusControl({ incident, onStatusUpdated }: StatusControlProps) {
   const { user, role, accessToken } = useAuth();
   const [targetStatus, setTargetStatus] = useState<CaseStatus | ''>('');
@@ -61,8 +81,8 @@ export function StatusControl({ incident, onStatusUpdated }: StatusControlProps)
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!targetStatus || saving) return;
-    if (requiresReason && !reason.trim()) {
-      setError('A brief reason is required for closing or reopening a case.');
+    if (requiresReason && reason.trim().length < 3) {
+      setError('A resolution or reopening reason of at least 3 characters is required.');
       return;
     }
 
@@ -84,7 +104,7 @@ export function StatusControl({ incident, onStatusUpdated }: StatusControlProps)
       });
       const json = (await res.json()) as { success?: boolean; data?: Incident; error?: string };
       if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error || `Failed to update status (${res.status})`);
+        throw new Error(formatClosureError(json.error, res.status));
       }
       onStatusUpdated(json.data);
       setTargetStatus('');

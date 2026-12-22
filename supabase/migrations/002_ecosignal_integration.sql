@@ -1,3 +1,4 @@
+-- SUPERSEDED BY 004 — do not run standalone, see 004 for final RPC bodies
 -- VayuDrishti + EcoSignal | Incremental Migration 002
 -- IMPORTANT:
 --   1. Run 002_preflight_check.sql first to inspect your hosted schema.

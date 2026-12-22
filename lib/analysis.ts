@@ -199,7 +199,9 @@ export function assessDataQuality(
   if (reportedValue === null && readings.length === 0) return 'missing';
 
   const effective = reportedValue ?? readings.at(-1)?.value ?? null;
-  if (effective !== null && effective > 1500) return 'implausible';
+  if (effective !== null && (!Number.isFinite(effective) || effective < 0 || effective > 1500)) {
+    return 'implausible';
+  }
 
   const latest = readings.at(-1);
   if (latest) {

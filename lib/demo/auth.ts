@@ -16,12 +16,13 @@ export interface DemoSessionUser {
 }
 
 function getSigningSecret(): string {
-  // Server-only deterministic fallback scoped exclusively to isolated demo cookie signing
-  return (
-    process.env.DEMO_SESSION_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.slice(0, 32) ||
-    'vayudrishti-isolated-demo-realm-local-hmac-key'
-  );
+  const secret = process.env.DEMO_SESSION_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      'DEMO_SESSION_SECRET must be set to a random string of at least 32 characters to enable demo login.'
+    );
+  }
+  return secret;
 }
 
 function sign(payloadB64: string): string {
@@ -62,7 +63,12 @@ export function verifyDemoCookieValue(raw: string | undefined): DemoSessionUser 
   const parts = raw.split('.');
   if (parts.length !== 2) return null;
   const [payloadB64, providedSig] = parts;
-  const expectedSig = sign(payloadB64);
+  let expectedSig: string;
+  try {
+    expectedSig = sign(payloadB64);
+  } catch {
+    return null;
+  }
   const a = Buffer.from(providedSig, 'utf8');
   const b = Buffer.from(expectedSig, 'utf8');
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;

@@ -1,3 +1,4 @@
+-- SUPERSEDED BY 004 — do not run standalone, see 004 for final RPC bodies
 -- VayuDrishti | Incremental Compatibility Migration 003
 -- Fixes identified schema mismatches against TypeScript/API contracts WITHOUT losing data.
 -- IMPORTANT:

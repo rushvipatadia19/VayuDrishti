@@ -57,7 +57,10 @@ export async function GET(req: NextRequest) {
   if (!apiKey) {
     // Graceful fallback to matching seeded stations and major Indian cities if no key configured
     const fallbackResults = searchLocalIndianCities(q);
-    return ok<GeocodeResult[]>(fallbackResults);
+    return ok<GeocodeResult[]>(
+      fallbackResults,
+      'Using limited local city list (geocoding service not configured).'
+    );
   }
 
   try {
@@ -75,7 +78,10 @@ export async function GET(req: NextRequest) {
     if (!res.ok) {
       // If Geoapify returns error/quota exceeded, fall back to local search
       const fallbackResults = searchLocalIndianCities(q);
-      return ok<GeocodeResult[]>(fallbackResults);
+      return ok<GeocodeResult[]>(
+        fallbackResults,
+        'Geocoding service unavailable; using limited local city list.'
+      );
     }
 
     const data = await res.json();

@@ -19,6 +19,7 @@ export function LocationSearch({
   selectedCoords,
 }: LocationSearchProps) {
   const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -63,12 +64,16 @@ export function LocationSearch({
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
           setSuggestions(json.data);
+          setStatusMessage(typeof json.message === 'string' ? json.message : null);
           setIsOpen(true);
         } else {
           setSuggestions([]);
+          setStatusMessage(typeof json.error === 'string' ? json.error : null);
         }
       } catch {
         setSuggestions([]);
+        setStatusMessage('Unable to reach geocoding service. You can still type the area name manually.');
+        setIsOpen(true);
       } finally {
         setLoading(false);
       }
@@ -144,7 +149,7 @@ export function LocationSearch({
             ))
           ) : (
             <div className="px-3.5 py-3 text-xs text-stone-500 text-center">
-              No matching locations found — you can still type the area name manually.
+              {statusMessage || 'No matching locations found — you can still type the area name manually.'}
             </div>
           )}
         </div>

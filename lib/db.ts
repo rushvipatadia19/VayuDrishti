@@ -1078,12 +1078,20 @@ export async function updateIncidentFields(
     if (extraErr) {
       if (isColumnMissingError(extraErr)) {
         throw new DbError(
-          'Assignment/urgency controls require SQL migration 002.',
+          patch.status && patch.status !== current.status
+            ? 'Status updated, but assignment/urgency controls require SQL migration 002.'
+            : 'Assignment/urgency controls require SQL migration 002.',
           'SCHEMA_MISSING',
           503
         );
       }
-      throw new DbError('Failed to update case assignment/flags.', 'INTERNAL', 500);
+      throw new DbError(
+        patch.status && patch.status !== current.status
+          ? 'Status updated, but failed to update case assignment/flags.'
+          : 'Failed to update case assignment/flags.',
+        'INTERNAL',
+        500
+      );
     }
 
     updatedIncident = normalizeIncidentRow(extraData as Record<string, unknown>);
