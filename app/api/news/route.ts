@@ -148,7 +148,14 @@ function parseRssFeed(xml: string): NewsItem[] {
   return items;
 }
 
+const FAILURE_COOLDOWN_MS = 5 * 60_000;
+let lastFailureAt = 0;
+
 export async function GET(_req: NextRequest) {
+  if (lastFailureAt && Date.now() - lastFailureAt < FAILURE_COOLDOWN_MS) {
+    return ok([] as NewsItem[], 'PIB feed unavailable');
+  }
+
   const pibFeedUrl = 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=6';
 
   try {
@@ -162,14 +169,17 @@ export async function GET(_req: NextRequest) {
     });
 
     if (!res.ok) {
+      lastFailureAt = Date.now();
       logger.warn('PIB RSS feed returned non-OK status', { status: res.status });
       return ok([] as NewsItem[], 'PIB feed unavailable');
     }
 
+    lastFailureAt = 0;
     const xml = await res.text();
     const parsed = parseRssFeed(xml).slice(0, 15);
     return ok(parsed);
   } catch (err) {
+    lastFailureAt = Date.now();
     logger.warn('PIB RSS feed fetch failed', { error: (err as Error).message });
     return ok([] as NewsItem[], 'PIB feed unavailable');
   }
