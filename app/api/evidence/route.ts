@@ -5,6 +5,7 @@ import { getAdminSupabase } from '@/lib/supabase/server';
 import { getServerEnv } from '@/lib/env';
 import { getAuthenticatedUser } from '@/lib/auth';
 import { DbError, getIncident, recordCaseEvidence } from '@/lib/db';
+import { logger } from '@/lib/logger';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -55,7 +56,19 @@ export async function POST(req: NextRequest) {
     return fail('File must be between 1 byte and 10 MB.', 400, 'VALIDATION');
   }
 
-  const existing = await getIncident(incidentId);
+  let existing: Awaited<ReturnType<typeof getIncident>>;
+  try {
+    existing = await getIncident(incidentId);
+  } catch (err) {
+    if (err instanceof DbError) {
+      return fail(err.message, err.status, err.code);
+    }
+    logger.error('Failed to look up incident for evidence upload', {
+      incidentId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return fail('Failed to verify incident.', 500, 'INTERNAL');
+  }
   if (!existing) {
     return fail('Incident not found.', 404, 'NOT_FOUND');
   }
@@ -72,6 +85,44 @@ export async function POST(req: NextRequest) {
   const bucket = env.SUPABASE_EVIDENCE_BUCKET || 'case-evidence';
   const storageKey = `${incidentId}/${randomUUID()}.${extForMime(file.type)}`;
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a;
+  const isWebp =
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50;
+  const isPdf =
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d;
+
+  const signatureMatches =
+    (file.type === 'image/jpeg' && isJpeg) ||
+    (file.type === 'image/png' && isPng) ||
+    (file.type === 'image/webp' && isWebp) ||
+    (file.type === 'application/pdf' && isPdf);
+
+  if (!signatureMatches) {
+    return fail('File content does not match the declared file type.', 400, 'VALIDATION');
+  }
 
   const { error: uploadErr } = await adminDb.storage
     .from(bucket)

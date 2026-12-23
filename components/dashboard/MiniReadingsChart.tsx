@@ -19,11 +19,12 @@ export function MiniReadingsChart({
 
   if (loading) return <Skeleton className="h-32 w-full rounded-xl" />;
   if (error) return <ErrorBanner message={error} onRetry={refetch} />;
-  if (!readings || readings.length === 0) {
+  const validReadings = (readings ?? []).filter((r) => Number.isFinite(r.value));
+  if (validReadings.length === 0) {
     return <EmptyState title="No readings available" />;
   }
 
-  const values = readings.map((r) => r.value);
+  const values = validReadings.map((r) => r.value);
   const maxVal = Math.max(...values, 120);
   const minVal = Math.min(...values, 0);
   const range = maxVal - minVal || 1;
@@ -34,8 +35,8 @@ export function MiniReadingsChart({
   const paddingY = 10;
   const chartHeight = height - paddingY * 2;
 
-  const points = readings.map((r, i) => {
-    const x = (i / (readings.length - 1)) * width;
+  const points = validReadings.map((r, i) => {
+    const x = validReadings.length === 1 ? width / 2 : (i / (validReadings.length - 1)) * width;
     const y = height - paddingY - ((r.value - minVal) / range) * chartHeight;
     return `${x},${y}`;
   });
@@ -110,9 +111,9 @@ export function MiniReadingsChart({
         </svg>
 
         <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-gray-400">
-          <span>{formatDateShort(readings[0].measuredAt)}</span>
+          <span>{formatDateShort(validReadings[0].measuredAt)}</span>
           <span className="font-semibold text-gray-700">
-            {formatDateShort(readings[readings.length - 1].measuredAt)} ({readings[readings.length - 1].value} µg/m³)
+            {formatDateShort(validReadings[validReadings.length - 1].measuredAt)} ({validReadings[validReadings.length - 1].value} µg/m³)
           </span>
         </div>
       </div>

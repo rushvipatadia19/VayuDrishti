@@ -144,6 +144,12 @@ export function Sidebar() {
           match: () => false,
         },
         {
+          href: '/analytics',
+          label: 'Analytics',
+          icon: <Icon d="M3 3v18h18M7 16l4-4 4 4 5-6" />,
+          match: (p) => p === '/analytics',
+        },
+        {
           href: '/report',
           label: 'Report pollution',
           icon: <Icon d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />,

@@ -129,8 +129,8 @@ export async function explain(
     }
   }
 
-  // Optional legacy fallback to HF if configured and OpenRouter was not
-  if (process.env.HF_TOKEN && !openRouterKey) {
+  // Optional fallback to HF if configured (either primary when OpenRouter is absent, or fallback when OpenRouter fails)
+  if (process.env.HF_TOKEN) {
     try {
       const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
         method: 'POST',

@@ -210,7 +210,7 @@ export function CaseView({
     try {
       const res = await api<{ signedUrl: string }>(`/api/evidence/${encodeURIComponent(evId)}`);
       if (res.signedUrl) {
-        window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+        window.location.assign(res.signedUrl);
       }
     } catch (err) {
       setActionError((err as Error).message);

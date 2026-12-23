@@ -209,7 +209,26 @@ function generateRuleBasedResponse(
 
   if (q.includes('flagged') || q.includes('why') || q.includes('anomaly')) {
     if (context && context.reportedValue !== undefined && context.reportedValue !== null) {
-      return `This incident was flagged because the reported ${context.pollutant || 'pollutant'} level of ${context.reportedValue} µg/m³ exceeds the applicable CPCB 24-hour NAAQS threshold (${context.standardLimit || 60} µg/m³) and represents a statistically significant z-score departure from the 30-day baseline for this area.`;
+      const limit =
+        context.standardLimit ??
+        (context.pollutant === 'PM2.5' ? 60 : context.pollutant === 'PM10' ? 100 : null);
+      const thresholdLabel =
+        limit !== null ? `the applicable threshold (${limit} µg/m³)` : 'an applicable threshold';
+      const exceededText =
+        context.exceeded === true
+          ? `exceeds ${thresholdLabel}`
+          : context.exceeded === false
+            ? `is within ${thresholdLabel}`
+            : limit !== null
+              ? `has an unavailable threshold comparison against ${thresholdLabel}`
+              : 'has no applicable statutory threshold comparison available';
+      const anomalyText =
+        context.isAnomaly === true
+          ? 'and represents a statistically significant z-score departure from the 30-day baseline.'
+          : context.isAnomaly === false
+            ? 'and does not show a statistically significant z-score anomaly.'
+            : 'and anomaly status is currently unavailable.';
+      return `For this case, the reported ${context.pollutant || 'pollutant'} level of ${context.reportedValue} µg/m³ ${exceededText} ${anomalyText}`;
     }
     return 'Incidents are flagged when reported values exceed CPCB NAAQS statutory limits or when a localized measurement diverges significantly (z-score > 2.0) from the station’s recent 30-day historical distribution.';
   }
@@ -219,7 +238,13 @@ function generateRuleBasedResponse(
   }
 
   if (context && context.incidentId) {
-    return `Regarding Case ${context.incidentId} (${context.title || 'Incident'}): The reported value is ${context.reportedValue ?? 'N/A'} µg/m³ of ${context.pollutant || 'particulates'}. ${context.exceeded ? 'This exceeds the CPCB NAAQS 24-hour limit.' : 'This reading remains within normal baseline.'} Status is currently '${context.status || 'open'}'. Please refer to the statutory panel for detailed threshold comparisons.`;
+    const exceedanceSummary =
+      context.exceeded === true
+        ? 'This exceeds the CPCB NAAQS 24-hour limit.'
+        : context.exceeded === false
+          ? 'This reading remains within the CPCB NAAQS 24-hour limit.'
+          : 'Threshold exceedance status is currently unavailable.';
+    return `Regarding Case ${context.incidentId} (${context.title || 'Incident'}): The reported value is ${context.reportedValue ?? 'N/A'} µg/m³ of ${context.pollutant || 'particulates'}. ${exceedanceSummary} Status is currently '${context.status || 'open'}'. Please refer to the statutory panel for detailed threshold comparisons.`;
   }
 
   return 'I am Vayu Assistant. You can ask me about CPCB air quality standards, PM2.5/PM10 health thresholds, how statutory anomaly detection works, or the step-by-step incident response workflow.';

@@ -24,6 +24,10 @@ interface TavilyResponse {
 /**
  * Classify a domain to determine if it is official regulatory, scientific, technical, or journalism.
  */
+function isHostOrSubdomain(host: string, allowed: string): boolean {
+  return host === allowed || host.endsWith(`.${allowed}`);
+}
+
 function classifyDomain(urlStr: string): { sourceType: SourceType; publisher: string; domain: string } {
   try {
     const url = new URL(urlStr);
@@ -34,19 +38,18 @@ function classifyDomain(urlStr: string): { sourceType: SourceType; publisher: st
     if (
       domain.endsWith('.gov.in') ||
       domain.endsWith('.nic.in') ||
-      domain.includes('cpcb') ||
-      domain.includes('moef') ||
-      domain.includes('greentribunal') ||
-      domain.includes('dpcc') ||
-      domain.includes('spcb') ||
-      domain.includes('pib.gov.in')
+      isHostOrSubdomain(domain, 'cpcb.nic.in') ||
+      isHostOrSubdomain(domain, 'moef.gov.in') ||
+      isHostOrSubdomain(domain, 'greentribunal.gov.in') ||
+      isHostOrSubdomain(domain, 'dpcc.delhigovt.nic.in') ||
+      isHostOrSubdomain(domain, 'pib.gov.in')
     ) {
       let pub = 'CPCB / Official Regulatory Body';
-      if (domain.includes('greentribunal')) pub = 'National Green Tribunal (NGT)';
-      else if (domain.includes('pib')) pub = 'Press Information Bureau (PIB)';
-      else if (domain.includes('moef')) pub = 'MoEFCC, Govt of India';
-      else if (domain.includes('cpcb')) pub = 'Central Pollution Control Board (CPCB)';
-      else if (domain.includes('dpcc')) pub = 'Delhi Pollution Control Committee (DPCC)';
+      if (isHostOrSubdomain(domain, 'greentribunal.gov.in')) pub = 'National Green Tribunal (NGT)';
+      else if (isHostOrSubdomain(domain, 'pib.gov.in')) pub = 'Press Information Bureau (PIB)';
+      else if (isHostOrSubdomain(domain, 'moef.gov.in')) pub = 'MoEFCC, Govt of India';
+      else if (isHostOrSubdomain(domain, 'cpcb.nic.in')) pub = 'Central Pollution Control Board (CPCB)';
+      else if (isHostOrSubdomain(domain, 'dpcc.delhigovt.nic.in')) pub = 'Delhi Pollution Control Committee (DPCC)';
       return { sourceType: 'official', publisher: pub, domain };
     }
 
@@ -54,12 +57,12 @@ function classifyDomain(urlStr: string): { sourceType: SourceType; publisher: st
     if (
       domain.endsWith('.edu') ||
       domain.endsWith('.ac.in') ||
-      domain.includes('nature.com') ||
-      domain.includes('sciencedirect.com') ||
-      domain.includes('springer.com') ||
-      domain.includes('researchgate.net') ||
-      domain.includes('mdpi.com') ||
-      domain.includes('frontiersin.org')
+      isHostOrSubdomain(domain, 'nature.com') ||
+      isHostOrSubdomain(domain, 'sciencedirect.com') ||
+      isHostOrSubdomain(domain, 'springer.com') ||
+      isHostOrSubdomain(domain, 'researchgate.net') ||
+      isHostOrSubdomain(domain, 'mdpi.com') ||
+      isHostOrSubdomain(domain, 'frontiersin.org')
     ) {
       return { sourceType: 'scientific', publisher: domain, domain };
     }

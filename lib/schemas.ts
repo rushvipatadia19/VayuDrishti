@@ -10,7 +10,7 @@ export const CreateIncidentSchema = z
     title: z.string().trim().min(3, 'Please provide a brief headline (at least 3 characters).').max(140),
     description: z.string().trim().max(2000).optional(),
     observationTypes: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
-    observedAt: z.string().datetime({ offset: true }).nullable().optional().or(z.string().min(1).max(40).nullable().optional()),
+    observedAt: z.string().datetime({ offset: true }).nullable().optional(),
     // Pollutant & station are OPTIONAL so citizens never have to guess PM2.5 or stn-01
     pollutant: PollutantSchema.nullable().optional(),
     reportedValue: z.number().finite().min(0).max(5000).nullable().optional(),

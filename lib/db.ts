@@ -182,10 +182,20 @@ export function coarseAreaLabel(locationName: string): string {
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean);
-  if (parts.length >= 2) {
-    return parts.slice(-2).join(', ');
+  if (parts.length === 0) return 'India';
+
+  const isStreetOrUnit = (segment: string) =>
+    /^(?:\d+|flat|plot|house|apt|apartment|door|shop|bldg|building)\b/i.test(segment) ||
+    /\b(?:road|rd|street|st|lane|ln|avenue|ave|highway|hwy)\b/i.test(segment);
+
+  const safeParts = parts.filter((p) => !isStreetOrUnit(p));
+  if (safeParts.length >= 2) {
+    return safeParts.slice(-2).join(', ');
   }
-  return parts[0] || 'India';
+  if (safeParts.length === 1) {
+    return safeParts[0];
+  }
+  return 'India';
 }
 
 export function toPublicIncidentSummary(inc: Incident): PublicIncidentSummary {
@@ -450,17 +460,30 @@ export async function listIncidentsRaw(): Promise<Incident[]> {
     throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
   }
 
-  let { data, error } = await db
-    .from('incidents')
-    .select('*')
-    .order('created_at', { ascending: false });
+  const PAGE_SIZE = 500;
+  const allRows: Record<string, unknown>[] = [];
+  let from = 0;
 
-  if (error) {
-    logger.error('Failed to list incidents', { code: error.code });
-    throw new DbError('Failed to load incidents.', 'INTERNAL', 500);
+  while (true) {
+    const { data, error } = await db
+      .from('incidents')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) {
+      logger.error('Failed to list incidents', { code: error.code });
+      throw new DbError('Failed to load incidents.', 'INTERNAL', 500);
+    }
+
+    const batch = (data || []) as Record<string, unknown>[];
+    allRows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
   }
 
-  const normalized = (data || []).map((row) => normalizeIncidentRow(row as Record<string, unknown>));
+  const normalized = allRows.map((row) => normalizeIncidentRow(row));
   // Exclude demo rows from real queues & metrics
   return normalized.filter((inc) => !inc.isDemo);
 }
@@ -1067,6 +1090,9 @@ export async function updateIncidentFields(
   if (patch.monitoringRequired !== undefined) extraPatch.monitoring_required = patch.monitoringRequired;
 
   if (Object.keys(extraPatch).length > 0) {
+    if (current.status === 'closed') {
+      throw new DbError('Closed cases are locked and cannot be modified.', 'BAD_TRANSITION', 409);
+    }
     extraPatch.updated_at = new Date().toISOString();
     const { data: extraData, error: extraErr } = await db
       .from('incidents')
@@ -1097,13 +1123,25 @@ export async function updateIncidentFields(
     updatedIncident = normalizeIncidentRow(extraData as Record<string, unknown>);
 
     if (patch.assignedOfficerId !== undefined && patch.assignedOfficerId !== current.assignedOfficerId) {
-      await createEvent(id, {
-        kind: 'assignment',
-        text: patch.assignedOfficerId ? 'Case owner assigned' : 'Case unassigned',
-        visibility: 'internal',
-        actorId: actor.id,
-        actorRole: actor.role,
-      });
+      try {
+        await createEvent(id, {
+          kind: 'assignment',
+          text: patch.assignedOfficerId ? 'Case owner assigned' : 'Case unassigned',
+          visibility: 'internal',
+          actorId: actor.id,
+          actorRole: actor.role,
+        });
+      } catch (eventErr) {
+        logger.error('Assignment updated on incident, but failed to log case_events row', {
+          incidentId: id,
+          error: eventErr instanceof Error ? eventErr.message : String(eventErr),
+        });
+        throw new DbError(
+          'Case updated, but failed to record assignment audit event.',
+          'INTERNAL',
+          500
+        );
+      }
 
       if (patch.assignedOfficerId) {
         await createNotificationSafe({

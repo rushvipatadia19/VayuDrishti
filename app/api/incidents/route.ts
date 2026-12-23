@@ -32,9 +32,49 @@ export async function GET(req: NextRequest) {
   }
 }
 
+// In-memory per-instance rate limiter (not distributed across serverless instances)
+const INCIDENT_RATE_LIMIT = 15;
+const INCIDENT_RATE_WINDOW_MS = 60_000;
+const MAX_INCIDENT_RATE_ENTRIES = 1000;
+const incidentRateMap = new Map<string, number[]>();
+
+function isIncidentRateLimited(key: string): boolean {
+  const now = Date.now();
+  if (incidentRateMap.size >= MAX_INCIDENT_RATE_ENTRIES) {
+    for (const [k, timestamps] of incidentRateMap) {
+      if (timestamps.every((t) => now - t >= INCIDENT_RATE_WINDOW_MS)) {
+        incidentRateMap.delete(k);
+      }
+    }
+    if (incidentRateMap.size >= MAX_INCIDENT_RATE_ENTRIES) {
+      const oldest = incidentRateMap.keys().next().value;
+      if (oldest) incidentRateMap.delete(oldest);
+    }
+  }
+  const recent = (incidentRateMap.get(key) ?? []).filter((t) => now - t < INCIDENT_RATE_WINDOW_MS);
+  if (recent.length >= INCIDENT_RATE_LIMIT) {
+    incidentRateMap.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  incidentRateMap.set(key, recent);
+  return false;
+}
+
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
   const demoUser = getDemoUserFromRequest(req);
+  const authUser = !demoUser && authHeader ? await getAuthenticatedUser(req) : null;
+  // No verified trusted proxy IP header is configured; anonymous callers share a single temporary bucket
+  // (which can throttle multiple anonymous visitors together) until distributed/proxy IP rate limiting is added.
+  const rateKey = demoUser?.id
+    ? `demo:${demoUser.id}`
+    : authUser?.id
+      ? `user:${authUser.id}`
+      : 'anonymous:shared';
+  if (isIncidentRateLimited(rateKey)) {
+    return fail('Too many incident submissions. Please wait a minute before trying again.', 429, 'RATE_LIMITED');
+  }
   let reporterId: string | null = null;
   let isDemo = false;
 
@@ -42,15 +82,14 @@ export async function POST(req: NextRequest) {
     reporterId = demoUser.id;
     isDemo = true;
   } else if (authHeader) {
-    const user = await getAuthenticatedUser(req);
-    if (!user) {
+    if (!authUser) {
       return fail(
         'Your session could not be verified. Please sign in again before submitting.',
         401,
         'INVALID_SESSION'
       );
     }
-    reporterId = user.id;
+    reporterId = authUser.id;
   } else {
     const anyUser = await getDemoOrAuthUser(req);
     if (anyUser?.isDemoSession) {

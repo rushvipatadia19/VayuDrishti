@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   Analysis,
   CaseEvent,
   CaseMeasurement,
@@ -21,7 +21,7 @@ export interface DemoReading {
   stationId: string;
   domain: 'air' | 'water' | 'noise';
   metric: string; // 'PM2.5' | 'PM10' | 'Turbidity' | 'pH' | 'Sound Level'
-  unit: string; // 'µg/m³' | 'NTU' | 'pH' | 'dB(A)'
+  unit: string; // 'Âµg/mÂ³' | 'NTU' | 'pH' | 'dB(A)'
   value: number;
   measuredAt: string;
   averagingPeriod: string;
@@ -72,6 +72,16 @@ export const DEMO_STATIONS: Station[] = [
   { id: 'demo-stn-powai', name: 'Powai Lakefront (Demo)', city: 'Mumbai', state: 'Maharashtra', lat: 19.1277, lng: 72.9056 },
   { id: 'demo-stn-bandra', name: 'Bandra West Point (Demo)', city: 'Mumbai', state: 'Maharashtra', lat: 19.0596, lng: 72.8295 },
   { id: 'demo-stn-chembur', name: 'Chembur Corridor (Demo)', city: 'Mumbai', state: 'Maharashtra', lat: 19.0522, lng: 72.9005 },
+  { id: 'demo-stn-pune', name: 'Shivajinagar Node (Demo)', city: 'Pune', state: 'Maharashtra', lat: 18.5308, lng: 73.8475 },
+  { id: 'demo-stn-delhi', name: 'Anand Vihar Sector (Demo)', city: 'Delhi', state: 'Delhi', lat: 28.6469, lng: 77.3164 },
+  { id: 'demo-stn-bengaluru', name: 'Silk Board Junction (Demo)', city: 'Bengaluru', state: 'Karnataka', lat: 12.9177, lng: 77.6238 },
+  { id: 'demo-stn-chennai', name: 'Manali Industrial (Demo)', city: 'Chennai', state: 'Tamil Nadu', lat: 13.1645, lng: 80.2628 },
+  { id: 'demo-stn-hyderabad', name: 'Sanathnagar Hub (Demo)', city: 'Hyderabad', state: 'Telangana', lat: 17.4563, lng: 78.4419 },
+  { id: 'demo-stn-kolkata', name: 'Ballygunge Point (Demo)', city: 'Kolkata', state: 'West Bengal', lat: 22.528, lng: 88.3659 },
+  { id: 'demo-stn-jaipur', name: 'Adarsh Nagar Node (Demo)', city: 'Jaipur', state: 'Rajasthan', lat: 26.8982, lng: 75.8292 },
+  { id: 'demo-stn-lucknow', name: 'Lalbagh Central (Demo)', city: 'Lucknow', state: 'Uttar Pradesh', lat: 26.8467, lng: 80.9462 },
+  { id: 'demo-stn-bhopal', name: 'TT Nagar Station (Demo)', city: 'Bhopal', state: 'Madhya Pradesh', lat: 23.2332, lng: 77.4028 },
+  { id: 'demo-stn-ahmedabad', name: 'Maninagar East (Demo)', city: 'Ahmedabad', state: 'Gujarat', lat: 22.9962, lng: 72.6031 },
 ];
 
 const NEIGHBOURHOODS: { area: string; lat: number; lng: number; stationId: string }[] = [
@@ -79,12 +89,17 @@ const NEIGHBOURHOODS: { area: string; lat: number; lng: number; stationId: strin
   { area: 'Kurla West, Mumbai, Maharashtra', lat: 19.0726, lng: 72.8845, stationId: 'demo-stn-kurla' },
   { area: 'Powai, Mumbai, Maharashtra', lat: 19.1277, lng: 72.9056, stationId: 'demo-stn-powai' },
   { area: 'Bandra West, Mumbai, Maharashtra', lat: 19.0596, lng: 72.8295, stationId: 'demo-stn-bandra' },
-  { area: 'Dadar West, Mumbai, Maharashtra', lat: 19.0178, lng: 72.8478, stationId: 'demo-stn-bandra' },
   { area: 'Chembur, Mumbai, Maharashtra', lat: 19.0522, lng: 72.9005, stationId: 'demo-stn-chembur' },
-  { area: 'Vile Parle East, Mumbai, Maharashtra', lat: 19.1006, lng: 72.8442, stationId: 'demo-stn-andheri' },
-  { area: 'Ghatkopar East, Mumbai, Maharashtra', lat: 19.0856, lng: 72.9082, stationId: 'demo-stn-kurla' },
-  { area: 'Goregaon East, Mumbai, Maharashtra', lat: 19.1663, lng: 72.8526, stationId: 'demo-stn-andheri' },
-  { area: 'Borivali West, Mumbai, Maharashtra', lat: 19.2307, lng: 72.8567, stationId: 'demo-stn-andheri' },
+  { area: 'Shivajinagar, Pune, Maharashtra', lat: 18.5308, lng: 73.8475, stationId: 'demo-stn-pune' },
+  { area: 'Anand Vihar, East Delhi, Delhi', lat: 28.6469, lng: 77.3164, stationId: 'demo-stn-delhi' },
+  { area: 'BTM Layout, Bengaluru, Karnataka', lat: 12.9177, lng: 77.6238, stationId: 'demo-stn-bengaluru' },
+  { area: 'Manali, Chennai, Tamil Nadu', lat: 13.1645, lng: 80.2628, stationId: 'demo-stn-chennai' },
+  { area: 'Sanathnagar, Hyderabad, Telangana', lat: 17.4563, lng: 78.4419, stationId: 'demo-stn-hyderabad' },
+  { area: 'Ballygunge, Kolkata, West Bengal', lat: 22.528, lng: 88.3659, stationId: 'demo-stn-kolkata' },
+  { area: 'Adarsh Nagar, Jaipur, Rajasthan', lat: 26.8982, lng: 75.8292, stationId: 'demo-stn-jaipur' },
+  { area: 'Lalbagh, Lucknow, Uttar Pradesh', lat: 26.8467, lng: 80.9462, stationId: 'demo-stn-lucknow' },
+  { area: 'TT Nagar, Bhopal, Madhya Pradesh', lat: 23.2332, lng: 77.4028, stationId: 'demo-stn-bhopal' },
+  { area: 'Maninagar, Ahmedabad, Gujarat', lat: 22.9962, lng: 72.6031, stationId: 'demo-stn-ahmedabad' },
 ];
 
 interface IncidentTemplate {
@@ -156,7 +171,9 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
   const anchorMs = nowIso ? Date.parse(nowIso) : Date.now();
   const rng = mulberry32(20261221);
 
+  // 1) 90-day reproducible nationwide readings (Air PM2.5/PM10, Water Turbidity/pH, Noise dB(A))
   // 1) 90-day reproducible nationalwide demo readings (Air PM2.5/PM10, Water Turbidity/pH, Noise dB(A))
+  // 1) 90-day reproducible nationwide readings (Air PM2.5/PM10, Water Turbidity/pH, Noise dB(A))
   const readings: DemoReading[] = [];
   for (const stn of DEMO_STATIONS) {
     const basePm25 = stn.id.includes('chembur') ? 54 : stn.id.includes('kurla') ? 49 : stn.id.includes('powai') ? 31 : 40;
@@ -177,7 +194,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
           stationId: stn.id,
           domain: 'air',
           metric: 'PM2.5',
-          unit: 'µg/m³',
+          unit: 'Âµg/mÂ³',
           value: pm25,
           measuredAt: ts,
           averagingPeriod: '24h',
@@ -191,7 +208,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
           stationId: stn.id,
           domain: 'air',
           metric: 'PM10',
-          unit: 'µg/m³',
+          unit: 'Âµg/mÂ³',
           value: pm10,
           measuredAt: ts,
           averagingPeriod: '24h',
@@ -300,7 +317,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
     incidents.push({
       id,
       title: tpl.title,
-      description: `${tpl.desc} [Demo record — synthetic Mumbai data.]`,
+      description: `${tpl.desc} [Demo record â€” synthetic nationwide data.]`,
       category: tpl.category,
       pollutant: tpl.category === 'air' ? (tpl.pollutant ?? null) : null,
       reportedValue: tpl.category === 'air' && tpl.val !== undefined ? tpl.val : null,
