@@ -156,7 +156,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
   const anchorMs = nowIso ? Date.parse(nowIso) : Date.now();
   const rng = mulberry32(20261221);
 
-  // 1) 90-day reproducible Mumbai readings (Air PM2.5/PM10, Water Turbidity/pH, Noise dB(A))
+  // 1) 90-day reproducible nationalwide demo readings (Air PM2.5/PM10, Water Turbidity/pH, Noise dB(A))
   const readings: DemoReading[] = [];
   for (const stn of DEMO_STATIONS) {
     const basePm25 = stn.id.includes('chembur') ? 54 : stn.id.includes('kurla') ? 49 : stn.id.includes('powai') ? 31 : 40;
