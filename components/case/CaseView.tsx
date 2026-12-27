@@ -133,12 +133,19 @@ export function CaseView({
     try {
       const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ assignedOfficerId: officerId || null }),
+        body: JSON.stringify({
+          assignedOfficerId: officerId || null,
+          expectedVersion: incident.version,
+        }),
       });
       setIncident(updated);
       await refreshCaseFromServer();
     } catch (err) {
-      setActionError((err as Error).message);
+      const msg = (err as Error).message;
+      if (msg.toLowerCase().includes('conflict')) {
+        await refreshCaseFromServer();
+      }
+      setActionError(msg);
     } finally {
       setAssignSaving(false);
     }
@@ -149,11 +156,18 @@ export function CaseView({
     try {
       const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ [field]: nextVal }),
+        body: JSON.stringify({
+          [field]: nextVal,
+          expectedVersion: incident.version,
+        }),
       });
       setIncident(updated);
     } catch (err) {
-      setActionError((err as Error).message);
+      const msg = (err as Error).message;
+      if (msg.toLowerCase().includes('conflict')) {
+        await refreshCaseFromServer();
+      }
+      setActionError(msg);
     }
   }
 

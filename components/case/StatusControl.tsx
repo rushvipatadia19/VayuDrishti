@@ -23,6 +23,7 @@ const STATUS_LABEL: Record<CaseStatus, string> = {
 interface StatusControlProps {
   incident: Incident;
   onStatusUpdated: (updated: Incident) => void;
+  onConflictRefresh?: () => void | Promise<void>;
 }
 
 function formatClosureError(rawError: string | undefined, status: number): string {
@@ -45,7 +46,7 @@ function formatClosureError(rawError: string | undefined, status: number): strin
   return 'The case could not be updated. Please try again.';
 }
 
-export function StatusControl({ incident, onStatusUpdated }: StatusControlProps) {
+export function StatusControl({ incident, onStatusUpdated, onConflictRefresh }: StatusControlProps) {
   const { user, role, accessToken } = useAuth();
   const [targetStatus, setTargetStatus] = useState<CaseStatus | ''>('');
   const [reason, setReason] = useState('');
@@ -99,11 +100,15 @@ export function StatusControl({ incident, onStatusUpdated }: StatusControlProps)
         },
         body: JSON.stringify({
           status: targetStatus,
+          expectedVersion: incident.version,
           reason: reason.trim() || undefined,
         }),
       });
       const json = (await res.json()) as { success?: boolean; data?: Incident; error?: string };
       if (!res.ok || !json.success || !json.data) {
+        if (res.status === 409 && onConflictRefresh) {
+          await onConflictRefresh();
+        }
         throw new Error(formatClosureError(json.error, res.status));
       }
       onStatusUpdated(json.data);

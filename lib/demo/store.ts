@@ -156,7 +156,7 @@ export function demoListOfficerQueue(params: {
   pageSize: number;
 }) {
   const ws = getDemoWorkspace();
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
   const enriched = ws.incidents.map((inc) => {
     const incTasks = ws.tasks.filter((t) => t.incidentId === inc.id);
@@ -338,7 +338,7 @@ export function demoUpdateIncident(
   const ws = getDemoWorkspace();
   const inc = ws.incidents.find((i) => i.id === id);
   if (!inc) return { error: 'Incident not found.', status: 404, code: 'NOT_FOUND' };
-  if (patch.expectedVersion && (inc.version ?? 1) !== patch.expectedVersion) {
+  if (patch.expectedVersion !== undefined && (inc.version ?? 1) !== patch.expectedVersion) {
     return { error: 'Case changed concurrently. Refresh and try again.', status: 409, code: 'CONFLICT' };
   }
 

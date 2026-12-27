@@ -69,7 +69,7 @@ export const AddEventSchema = z.object({
 export const PatchIncidentSchema = z.object({
   status: CaseStatusSchema.optional(),
   expectedStatus: CaseStatusSchema.optional(),
-  expectedVersion: z.number().int().positive().optional(),
+  expectedVersion: z.number().int().positive(),
   reason: z.string().trim().max(400).optional(),
   assignedOfficerId: z.string().uuid().nullable().optional(),
   isUrgent: z.boolean().optional(),
