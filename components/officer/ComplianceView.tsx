@@ -60,7 +60,7 @@ export function ComplianceView() {
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+        <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">
           Versioned Regulatory Registry
         </div>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Compliance Library</h1>
@@ -131,7 +131,7 @@ export function ComplianceView() {
                       : 'bg-white text-[#103C32] border-[#DCE7DF] hover:border-[#087C68]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider">
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider">
                     <span className={active ? 'text-[#B0EFD1]' : 'text-[#087C68]'}>{std.code}</span>
                     <span className={`px-2 py-0.5 rounded-full ${active ? 'bg-white/15 text-white' : 'bg-[#EFF5F1] text-[#355246]'}`}>
                       {std.bindingType === 'binding' ? 'Binding' : 'Guideline'}
@@ -141,7 +141,7 @@ export function ComplianceView() {
                   <p className={`text-xs line-clamp-2 ${active ? 'text-[#DCEBE4]' : 'text-[#5B7066]'}`}>
                     {std.thresholdText}
                   </p>
-                  <div className={`text-[11px] ${active ? 'text-[#A8C9BA]' : 'text-[#6B8076]'}`}>
+                  <div className={`text-xs ${active ? 'text-[#A8C9BA]' : 'text-[#6B8076]'}`}>
                     {std.authority}
                   </div>
                 </button>
@@ -152,7 +152,7 @@ export function ComplianceView() {
           {selected && (
             <aside className="rounded-[22px] bg-white border border-[#DCE7DF] p-5 space-y-4">
               <div>
-                <div className="text-[11px] font-mono font-semibold text-[#087C68]">{selected.code}</div>
+                <div className="text-xs font-mono font-semibold text-[#087C68]">{selected.code}</div>
                 <h2 className="text-xl font-semibold text-[#103C32] mt-0.5">{selected.name}</h2>
                 <div className="text-xs text-[#5B7066] mt-0.5">
                   {selected.authority} · {selected.jurisdiction}
@@ -160,11 +160,11 @@ export function ComplianceView() {
               </div>
 
               <div className="p-3.5 rounded-xl bg-[#F7FAF8] border border-[#E3EBE5] space-y-1">
-                <div className="text-[11px] uppercase tracking-wider text-[#5B7066] font-semibold">
+                <div className="text-xs uppercase tracking-wider text-[#5B7066] font-semibold">
                   Reference Threshold
                 </div>
                 <div className="text-sm font-semibold text-[#103C32]">{selected.thresholdText}</div>
-                <div className="text-[11px] text-[#6B8076]">Version: {selected.version}</div>
+                <div className="text-xs text-[#6B8076]">Version: {selected.version}</div>
               </div>
 
               <p className="text-xs text-[#3D574C] leading-relaxed">{selected.excerpt}</p>
@@ -196,7 +196,7 @@ export function ComplianceView() {
                         className="block p-2 rounded-lg bg-[#F7FAF8] hover:bg-[#ECF5F0] text-xs text-[#103C32]"
                       >
                         <div className="font-semibold truncate">{c.title}</div>
-                        <div className="text-[11px] text-[#5B7066] capitalize">{c.status.replace('_', ' ')}</div>
+                        <div className="text-xs text-[#5B7066] capitalize">{c.status.replace('_', ' ')}</div>
                       </Link>
                     ))}
                   </div>

@@ -1,8 +1,12 @@
+/**
+ * Public isolated demo account metadata (NO passwords exported to client bundles!).
+ * Server-side demo credentials are read strictly from server-only env vars
+ * (DEMO_RESIDENT_PASSWORD / DEMO_OFFICER_PASSWORD) inside lib/demo/auth.ts.
+ */
 export const DEMO_RESIDENT_ACCOUNT = {
   id: '00000000-0000-4000-8000-00000000d001',
   name: 'Aditi Sharma',
   email: 'resident@demo.vayudrishti.test',
-  password: 'VayuResident@26',
   role: 'resident' as const,
   location: 'Mumbai',
 };
@@ -11,7 +15,6 @@ export const DEMO_OFFICER_ACCOUNT = {
   id: '00000000-0000-4000-8000-00000000d002',
   name: 'Arjun Mehta',
   email: 'officer@demo.vayudrishti.test',
-  password: 'VayuOfficer@26',
   role: 'officer' as const,
   location: 'Mumbai',
 };

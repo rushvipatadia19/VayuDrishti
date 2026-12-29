@@ -90,13 +90,13 @@ export function StationPanel({
         {/* PM2.5 Sub-Index Banner (never falsely labelled official overall AQI) */}
         <div className="rounded-2xl bg-[#F4F8F5] p-3.5 border border-[#E3EBE5] flex items-center justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#5B7066]">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#5B7066]">
               PM2.5 sub-index
             </div>
             <div className="text-3xl font-bold tabular-nums text-[#103C32] mt-0.5 leading-none">
               {station.aqi ?? '—'}
             </div>
-            <div className="text-[11px] text-[#4A5F55] mt-1">
+            <div className="text-xs text-[#4A5F55] mt-1">
               {getDataAgeLabel(station.measuredAt)}
             </div>
           </div>
@@ -106,39 +106,39 @@ export function StationPanel({
         {/* Individual Pollutant Cards with Individual Timestamps */}
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-xl bg-[#F8FAF8] p-3 border border-[#E6EEE8]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#1B7A54]">PM2.5</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#1B7A54]">PM2.5</div>
             <div className="mt-1 flex items-baseline gap-1">
               <span className="text-xl font-bold tabular-nums text-[#103C32]">
                 {station.latestPm25 !== null && station.latestPm25 !== undefined ? station.latestPm25.toFixed(1) : '—'}
               </span>
-              <span className="text-[11px] text-[#4A5F55]">µg/m³</span>
+              <span className="text-xs text-[#4A5F55]">µg/m³</span>
             </div>
-            <div className="text-[11px] text-[#4A5F55] mt-1">
+            <div className="text-xs text-[#4A5F55] mt-1">
               24h limit: 60 µg/m³
             </div>
-            <div className="text-[11px] text-[#5B7066] mt-0.5">
+            <div className="text-xs text-[#5B7066] mt-0.5">
               {station.pm25MeasuredAt ? formatDateOnly(station.pm25MeasuredAt) : 'Date unavailable'}
             </div>
           </div>
 
           <div className="rounded-xl bg-[#F8FAF8] p-3 border border-[#E6EEE8]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#B85F24]">PM10</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#B85F24]">PM10</div>
             <div className="mt-1 flex items-baseline gap-1">
               <span className="text-xl font-bold tabular-nums text-[#103C32]">
                 {station.latestPm10 !== null && station.latestPm10 !== undefined ? station.latestPm10.toFixed(1) : '—'}
               </span>
-              <span className="text-[11px] text-[#4A5F55]">µg/m³</span>
+              <span className="text-xs text-[#4A5F55]">µg/m³</span>
             </div>
-            <div className="text-[11px] text-[#4A5F55] mt-1">
+            <div className="text-xs text-[#4A5F55] mt-1">
               24h limit: 100 µg/m³
             </div>
-            <div className="text-[11px] text-[#5B7066] mt-0.5">
+            <div className="text-xs text-[#5B7066] mt-0.5">
               {station.pm10MeasuredAt ? formatDateOnly(station.pm10MeasuredAt) : 'Date unavailable'}
             </div>
           </div>
         </div>
 
-        <div className="text-[11px] text-[#5B7066]">
+        <div className="text-xs text-[#5B7066]">
           Source: {station.source || 'Historical baseline (not live)'}
         </div>
 

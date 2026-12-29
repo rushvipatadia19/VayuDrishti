@@ -119,9 +119,8 @@ export function compareByPriority(
 ): number {
   const rankDiff = TIER_RANK[a.priority.tier] - TIER_RANK[b.priority.tier];
   if (rankDiff !== 0) return rankDiff;
-  // Tie-break: oldest open/needs-action first, newest first for resolved
+  // Tie-break: newest first within every tier so fresh complaints never get buried
   const tA = new Date(a.incident.createdAt).getTime();
   const tB = new Date(b.incident.createdAt).getTime();
-  if (a.priority.tier === 'resolved') return tB - tA;
-  return tA - tB;
+  return tB - tA;
 }

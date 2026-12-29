@@ -75,10 +75,15 @@ export async function POST(
   }
 }
 
-export async function PATCH(req: NextRequest) {
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
   const user = await getDemoOrAuthUser(req);
   if (!user) return fail('Unauthorized', 401, 'UNAUTHORIZED');
   if (!isOfficerOrAdmin(user.role)) return fail('Forbidden', 403, 'FORBIDDEN');
+
+  const { id: incidentId } = await params;
 
   let body: unknown;
   try {
@@ -99,12 +104,20 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (user.isDemoSession) {
+    const parent = demoGetIncident(incidentId);
+    if (!parent || !parent.tasks.some((t) => t.id === taskId)) {
+      return fail('Task not found for this case.', 404, 'NOT_FOUND');
+    }
     const res = demoUpdateTask(taskId, parsed.data, user.id);
     if ('error' in res) return fail(res.error, res.status, 'CONFLICT');
     return ok(res);
   }
 
   try {
+    const parent = await listCorrectiveActions(incidentId);
+    if (!parent.tasks.some((t) => t.id === taskId)) {
+      return fail('Task not found for this case.', 404, 'NOT_FOUND');
+    }
     const updated = await updateCorrectiveAction(taskId, parsed.data, {
       id: user.id,
       role: user.role,

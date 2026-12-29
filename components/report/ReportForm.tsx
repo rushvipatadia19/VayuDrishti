@@ -82,8 +82,13 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [retryingUpload, setRetryingUpload] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<{ id: string; uploadWarning?: string | null } | null>(null);
+  const [receipt, setReceipt] = useState<{
+    id: string;
+    claimToken?: string;
+    uploadWarning?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (stations.length > 0) return;
@@ -192,7 +197,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
     setSubmitting(true);
 
     try {
-      const created = await api<Incident>('/api/incidents', {
+      const created = await api<Incident & { claimToken?: string }>('/api/incidents', {
         method: 'POST',
         body: JSON.stringify({
           category,
@@ -236,7 +241,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
         }
       }
 
-      setReceipt({ id: created.id, uploadWarning });
+      setReceipt({ id: created.id, claimToken: created.claimToken, uploadWarning });
 
       if (user && !uploadWarning) {
         router.push(`/cases/${encodeURIComponent(created.id)}`);
@@ -248,22 +253,65 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
     }
   }
 
+  async function handleRetryUpload() {
+    if (!receipt || !selectedFile || retryingUpload) return;
+    setRetryingUpload(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      fd.append('incidentId', receipt.id);
+      await api('/api/evidence', { method: 'POST', body: fd });
+      setSelectedFile(null);
+      setReceipt({ ...receipt, uploadWarning: null });
+    } catch (uploadErr) {
+      setReceipt({
+        ...receipt,
+        uploadWarning: `Photo upload failed: ${(uploadErr as Error).message}`,
+      });
+    } finally {
+      setRetryingUpload(false);
+    }
+  }
+
   if (receipt) {
     return (
-      <Card className="p-6 sm:p-8 bg-white border-[#CBE1D4] shadow-sm max-w-2xl mx-auto rounded-2xl space-y-4">
+      <Card className="p-6 sm:p-8 bg-white border-[#CBE1D4] shadow-sm max-w-2xl mx-auto rounded-xl space-y-4">
         <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#D8F3E5] text-[#103C32] text-xs font-semibold">
           Report submitted
         </div>
-        <h2 className="text-2xl font-serif text-[#103C32]">
+        <h2 className="text-2xl font-semibold tracking-tight text-[#103C32]">
           Reference ID: <span className="font-mono text-lg">{receipt.id}</span>
         </h2>
         <p className="text-sm text-[#4F665B]">
           Save this reference ID to track public progress updates.
-          {user ? ' You can open the full case record below.' : ' Sign in to manage personal reports.'}
+          {user ? ' You can open the full case record below.' : ' Sign in later and use your claim token below to link this report to My reports.'}
         </p>
+        {receipt.claimToken && (
+          <div className="p-3 rounded-xl bg-[#F4F8F5] border border-[#C8DDD0] text-xs space-y-1.5">
+            <div className="font-semibold text-[#103C32]">One-time claim token (expires in 7 days)</div>
+            <div className="font-mono text-[12px] break-all text-[#355246]">{receipt.claimToken}</div>
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard?.writeText(receipt.claimToken || '').catch(() => null)}
+              className="underline font-semibold text-[#087C68]"
+            >
+              Copy claim token
+            </button>
+          </div>
+        )}
         {receipt.uploadWarning && (
-          <div role="alert" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-            {receipt.uploadWarning}
+          <div role="alert" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+            <span>{receipt.uploadWarning}</span>
+            {selectedFile && user && !isDemoSession && (
+              <button
+                type="button"
+                disabled={retryingUpload}
+                onClick={handleRetryUpload}
+                className="font-semibold underline shrink-0"
+              >
+                {retryingUpload ? 'Retrying…' : 'Retry photo upload'}
+              </button>
+            )}
           </div>
         )}
         <div className="flex flex-wrap gap-3 pt-2">
@@ -271,7 +319,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             href={`/cases/${encodeURIComponent(receipt.id)}`}
             className="px-5 py-2.5 rounded-full bg-[#103C32] text-white text-sm font-semibold hover:bg-[#0c2f27] transition"
           >
-            Open case record →
+            Open case record
           </Link>
           <Button
             type="button"
@@ -569,13 +617,23 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             4. Photo Evidence (optional)
           </span>
           {isDemoSession ? (
-            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#5B7066]">
+            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#4A5F55]">
               Photo upload is not available in demo mode
+            </div>
+          ) : !user ? (
+            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#4A5F55]">
+              Sign in to attach photo evidence. Guest reports can still be submitted without a photo.
             </div>
           ) : (
             <PhotoUpload onFileSelected={setSelectedFile} disabled={submitting} />
           )}
         </div>
+
+        {!user && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            You are submitting as a guest. Guest reports do not appear in My reports until claimed after sign-in using the one-time token shown on the confirmation screen.
+          </div>
+        )}
 
         <div className="pt-3 border-t border-[#E9EFEA] flex items-center justify-between gap-3">
           <Button

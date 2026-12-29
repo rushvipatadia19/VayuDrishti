@@ -18,6 +18,7 @@ function UpdatesViewInner() {
 
   const [community, setCommunity] = useState<PublicIncidentSummary[]>([]);
   const [bulletins, setBulletins] = useState<NewsItem[]>([]);
+  const [feedUnavailable, setFeedUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +37,9 @@ function UpdatesViewInner() {
         }
         if (newsJson?.success && Array.isArray(newsJson.data)) {
           setBulletins(newsJson.data);
+          setFeedUnavailable(typeof newsJson.message === 'string' && newsJson.message.toLowerCase().includes('unavailable'));
+        } else {
+          setFeedUnavailable(true);
         }
       })
       .finally(() => setLoading(false));
@@ -54,7 +58,7 @@ function UpdatesViewInner() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+          <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Public Information
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">
@@ -106,8 +110,10 @@ function UpdatesViewInner() {
         </div>
       ) : tab === 'bulletins' ? (
         bulletins.length === 0 ? (
-          <div className="rounded-2xl bg-white border border-[#DCE7DF] p-8 text-center text-sm text-[#5B7066]">
-            No environmental bulletins are available from PIB right now.
+          <div className="rounded-xl bg-white border border-[#DCE7DF] p-8 text-center text-sm text-[#4A5F55]">
+            {feedUnavailable
+              ? 'The official PIB bulletin feed is currently unavailable. Please retry later.'
+              : 'No air-quality bulletins matched today.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -115,7 +121,7 @@ function UpdatesViewInner() {
               const href = safeHttpUrl(item.url);
               const content = (
                 <>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#087C68] font-semibold">
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#087C68] font-semibold">
                     <span>{item.source}</span>
                     <span className="text-[#4A5F55] font-normal">{formatDateOnly(item.publishedAt)}</span>
                   </div>
@@ -162,7 +168,7 @@ function UpdatesViewInner() {
                   {inc.areaLabel} · {inc.category === 'waste' ? 'Waste & land' : inc.category} · {formatDateOnly(inc.createdAt)}
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#EFF5F1] text-[#103C32] capitalize shrink-0 self-start sm:self-center">
+              <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#EFF5F1] text-[#103C32] capitalize shrink-0 self-start sm:self-center">
                 {inc.status.replace('_', ' ')}
               </span>
             </Link>

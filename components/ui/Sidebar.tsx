@@ -314,7 +314,7 @@ function SidebarInner() {
       {/* Scrollable navigation groups */}
       <div className="sidebar-scroll flex-1 overflow-y-auto space-y-5 pr-1 min-h-0">
         <div>
-          <div className="px-3.5 mb-2 text-[10px] font-semibold tracking-[0.14em] uppercase text-[#8FB5A6]">
+          <div className="px-3.5 mb-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#8FB5A6]">
             {isOfficerOrAdmin ? 'Operations' : 'Workspace'}
           </div>
           <nav aria-label="Workspace navigation" className="space-y-1">
@@ -323,7 +323,7 @@ function SidebarInner() {
         </div>
 
         <div>
-          <div className="px-3.5 mb-2 text-[10px] font-semibold tracking-[0.14em] uppercase text-[#8FB5A6]">
+          <div className="px-3.5 mb-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#8FB5A6]">
             {isOfficerOrAdmin ? 'Updates' : 'Explore'}
           </div>
           {secondaryItems.length > 0 && (
@@ -347,7 +347,7 @@ function SidebarInner() {
               <Icon d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
               <span className="truncate flex-1 text-left">Notifications</span>
               {unreadCount > 0 && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[#FFB67D] text-[#103C32] font-bold">
+                <span className="px-1.5 py-0.5 text-xs rounded-full bg-[#FFB67D] text-[#103C32] font-bold">
                   {unreadCount}
                 </span>
               )}
@@ -394,7 +394,7 @@ function SidebarInner() {
             <div className="text-[13px] font-semibold text-white truncate">
               {loading ? 'Checking…' : displayName}
             </div>
-            <div className="text-[11px] text-[#A8C9BA] capitalize truncate">
+            <div className="text-xs text-[#A8C9BA] capitalize truncate">
               {loading
                 ? 'Verifying role'
                 : authState === 'error'

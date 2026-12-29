@@ -127,7 +127,7 @@ function MonitoringViewInner() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+          <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Station Register · Historical Baseline (2015–2020)
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Monitoring</h1>
@@ -148,17 +148,17 @@ function MonitoringViewInner() {
         <div className="rounded-2xl bg-white border border-[#DCE7DF] p-4">
           <div className="text-xs text-[#5B7066]">Air baseline stations (PM2.5/PM10)</div>
           <div className="text-2xl font-bold tabular-nums text-[#103C32] mt-1">{stations.length}</div>
-          <div className="text-[11px] text-[#4A5F55] mt-0.5">Historical 2015–2020 dataset</div>
+          <div className="text-xs text-[#4A5F55] mt-0.5">Historical 2015–2020 dataset</div>
         </div>
         <div className="rounded-2xl bg-white border border-[#DCE7DF] p-4">
           <div className="text-xs text-[#5B7066]">Water &amp; Noise live telemetry</div>
           <div className="text-sm font-semibold text-[#4A5F55] mt-2">Not connected</div>
-          <div className="text-[11px] text-[#4A5F55] mt-0.5">Complaint-based field verification only</div>
+          <div className="text-xs text-[#4A5F55] mt-0.5">Complaint-based field verification only</div>
         </div>
         <div className="rounded-2xl bg-white border border-[#DCE7DF] p-4">
           <div className="text-xs text-[#5B7066]">Selected station cases</div>
           <div className="text-2xl font-bold tabular-nums text-[#103C32] mt-1">{linkedTotal}</div>
-          <div className="text-[11px] text-[#4A5F55] mt-0.5">{selected ? selected.city : 'Select a station'}</div>
+          <div className="text-xs text-[#4A5F55] mt-0.5">{selected ? selected.city : 'Select a station'}</div>
         </div>
       </div>
 
@@ -177,7 +177,7 @@ function MonitoringViewInner() {
           {selected ? (
             <>
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-[#087C68] font-semibold">
+                <div className="text-xs uppercase tracking-wider text-[#087C68] font-semibold">
                   Selected Station
                 </div>
                 <h2 className="text-xl font-semibold text-[#103C32]">{selected.name}</h2>
@@ -192,7 +192,7 @@ function MonitoringViewInner() {
                   <div className="text-lg font-bold tabular-nums text-[#103C32]">
                     {selected.latestPm25 !== null ? `${selected.latestPm25}` : '—'}
                   </div>
-                  <div className="text-[10px] text-[#4A5F55]">
+                  <div className="text-xs text-[#4A5F55]">
                     {selected.pm25MeasuredAt ? formatDateOnly(selected.pm25MeasuredAt) : 'No timestamp'}
                   </div>
                 </div>
@@ -201,7 +201,7 @@ function MonitoringViewInner() {
                   <div className="text-lg font-bold tabular-nums text-[#103C32]">
                     {selected.latestPm10 !== null ? `${selected.latestPm10}` : '—'}
                   </div>
-                  <div className="text-[10px] text-[#4A5F55]">
+                  <div className="text-xs text-[#4A5F55]">
                     {selected.pm10MeasuredAt ? formatDateOnly(selected.pm10MeasuredAt) : 'No timestamp'}
                   </div>
                 </div>
@@ -210,7 +210,7 @@ function MonitoringViewInner() {
               <div className="text-xs text-[#5B7066]">
                 PM2.5 sub-index: <strong>{selected.aqi ?? 'Unavailable'}</strong>{' '}
                 {selected.aqi !== null && `(${getBand(selected.aqi).label})`}
-                <div className="text-[11px] text-[#4A5F55] mt-0.5">
+                <div className="text-xs text-[#4A5F55] mt-0.5">
                   Single-pollutant sub-index, not overall multi-pollutant AQI.
                 </div>
               </div>
@@ -220,7 +220,7 @@ function MonitoringViewInner() {
                   <div className="text-xs font-semibold text-[#103C32]">
                     Recent {metric} ({readings.length})
                   </div>
-                  <div className="inline-flex rounded-full bg-[#EFF4F1] p-0.5 text-[10px] font-semibold">
+                  <div className="inline-flex rounded-full bg-[#EFF4F1] p-0.5 text-xs font-semibold">
                     {(['PM2.5', 'PM10'] as const).map((m) => (
                       <button
                         key={m}
@@ -271,7 +271,7 @@ function MonitoringViewInner() {
                         className="block p-2 rounded-lg bg-[#F7FAF8] hover:bg-[#ECF5F0] text-xs text-[#103C32]"
                       >
                         <div className="font-semibold truncate">{c.title}</div>
-                        <div className="text-[11px] text-[#5B7066] capitalize">{c.status.replace('_', ' ')}</div>
+                        <div className="text-xs text-[#5B7066] capitalize">{c.status.replace('_', ' ')}</div>
                       </Link>
                     ))}
                   </div>

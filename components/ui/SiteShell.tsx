@@ -94,7 +94,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             {isDemoSession && (
               <div className="rounded-2xl bg-[#FFF6E5] border border-[#F0D5A8] px-4 py-2 text-xs text-[#6B4A08] flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  <strong>Demo mode</strong> · Isolated synthetic workspace. Production database is never modified. Local <code>.demo-store</code> changes do not persist across serverless hosts or redeploys.
+                  <strong>Sample workspace</strong> · Changes here stay separate from live records and are not saved permanently on serverless hosting.
                 </span>
                 <button
                   type="button"

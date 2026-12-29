@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ok, fail } from '@/lib/response';
-import { getDemoOrAuthUser } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getIncident } from '@/lib/db';
+import { demoGetIncident } from '@/lib/demo/store';
 import { logger } from '@/lib/logger';
 
 export const maxDuration = 60;
@@ -72,8 +74,10 @@ CRITICAL RULES:
 
 export async function POST(req: NextRequest) {
   const user = await getDemoOrAuthUser(req);
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
-  const rateKey = user?.id ? `user:${user.id}` : `ip:${clientIp}`;
+  if (!user) {
+    return fail('Please sign in to use Vayu Assistant.', 401, 'UNAUTHORIZED');
+  }
+  const rateKey = `user:${user.id}`;
   if (isRateLimited(rateKey)) {
     return fail('Too many chat requests. Please wait a minute before trying again.', 429, 'RATE_LIMITED');
   }
@@ -93,9 +97,28 @@ export async function POST(req: NextRequest) {
   const { messages, caseContext } = parsed.data;
   const userMsg = messages[messages.length - 1].content;
 
+  // Load case context server-side after checking access (never paste arbitrary client prompt text)
+  let verifiedContext: typeof caseContext | undefined;
   let contextSnippet = '';
-  if (caseContext && caseContext.incidentId) {
-    contextSnippet = `\n[Current Case Context]: Case ID: ${caseContext.incidentId}, Title: ${caseContext.title || 'N/A'}, Pollutant: ${caseContext.pollutant || 'N/A'}, Reported Value: ${caseContext.reportedValue ?? 'N/A'} µg/m³, Station: ${caseContext.stationName || 'N/A'}, Status: ${caseContext.status || 'open'}, Limit: ${caseContext.standardLimit ?? 60} µg/m³, Exceeded: ${caseContext.exceeded ? 'Yes' : 'No'}.`;
+  if (caseContext?.incidentId) {
+    const targetId = caseContext.incidentId;
+    const isStaff = isOfficerOrAdmin(user.role);
+    const loaded = user.isDemoSession
+      ? demoGetIncident(targetId)
+      : await getIncident(targetId).catch(() => null);
+    if (loaded && (isStaff || loaded.incident.reporterId === user.id)) {
+      verifiedContext = {
+        incidentId: loaded.incident.id,
+        title: loaded.incident.title,
+        pollutant: loaded.incident.pollutant ?? undefined,
+        reportedValue: loaded.incident.reportedValue,
+        status: loaded.incident.status,
+        isAnomaly: loaded.analysis?.isAnomaly,
+        standardLimit: loaded.analysis?.threshold?.limit ?? undefined,
+        exceeded: loaded.analysis?.threshold?.exceeded ?? undefined,
+      };
+      contextSnippet = `\n[Verified Case Context]: Case ID: ${loaded.incident.id}, Title: ${loaded.incident.title.slice(0, 120)}, Pollutant: ${loaded.incident.pollutant || 'N/A'}, Reported Value: ${loaded.incident.reportedValue ?? 'N/A'} µg/m³, Status: ${loaded.incident.status}, Limit: ${loaded.analysis?.threshold?.limit ?? 'N/A'} µg/m³, Exceeded: ${loaded.analysis?.threshold?.exceeded === undefined ? 'Unknown' : loaded.analysis.threshold.exceeded ? 'Yes' : 'No'}.`;
+    }
   }
 
   // 1. Primary: OpenRouter API
@@ -191,7 +214,7 @@ export async function POST(req: NextRequest) {
   }
 
   // 3. Graceful rule-based environmental knowledge engine
-  const fallbackReply = generateRuleBasedResponse(userMsg, caseContext);
+  const fallbackReply = generateRuleBasedResponse(userMsg, verifiedContext);
   return ok({ message: fallbackReply, fallback: true });
 }
 

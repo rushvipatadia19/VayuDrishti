@@ -61,14 +61,15 @@ export function CaseView({
   const [events, setEvents] = useState<CaseEvent[]>(initialEvents);
   const [analysis, setAnalysis] = useState<Analysis | null>(initialAnalysis);
   const [research, setResearch] = useState<IncidentResearch | null>(initialResearch);
-  const [readings] = useState<Reading[]>(initialReadings);
   const [tasks, setTasks] = useState<CorrectiveAction[]>(initialTasks);
-  const [evidence] = useState<CaseEvidence[]>(initialEvidence);
   const [staff, setStaff] = useState<StaffProfile[]>([]);
+  const readings = initialReadings;
+  const evidence = initialEvidence;
 
   const [analyzing, setAnalyzing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [assignSaving, setAssignSaving] = useState(false);
+  const [flagSaving, setFlagSaving] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
@@ -155,6 +156,7 @@ export function CaseView({
   }
 
   async function handleToggleFlag(field: 'isUrgent' | 'monitoringRequired', nextVal: boolean) {
+    setFlagSaving(true);
     setActionError(null);
     try {
       const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
@@ -165,12 +167,15 @@ export function CaseView({
         }),
       });
       setIncident(updated);
+      await refreshCaseFromServer();
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.toLowerCase().includes('conflict')) {
         await refreshCaseFromServer();
       }
       setActionError(msg);
+    } finally {
+      setFlagSaving(false);
     }
   }
 
@@ -245,6 +250,15 @@ export function CaseView({
         analysis,
         research: isOfficer ? research : null,
         readings,
+        measurements,
+        tasks: isOfficer ? tasks : [],
+        evidence,
+        viewerScope,
+        isDemo: Boolean(incident.isDemo),
+        resolveSignedEvidenceUrl: async (evId: string) => {
+          const res = await api<{ signedUrl: string }>(`/api/evidence/${encodeURIComponent(evId)}`);
+          return res.signedUrl || null;
+        },
       });
     } catch {
       setPdfError('Failed to generate PDF report.');
@@ -262,10 +276,10 @@ export function CaseView({
       {/* Top Action Bar */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 rounded-2xl border border-[#DCE7DF] shadow-xs">
         <div className="min-w-0">
-          <Link href="/cases" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+          <Link href="/cases" className="text-xs font-semibold text-[#087C68] hover:underline">
             ← {isOfficer ? 'Back to case queue' : 'Back to my reports'}
           </Link>
-          <div className="text-[11px] text-[#4A5F55] font-mono mt-0.5 truncate">
+          <div className="text-xs text-[#4A5F55] font-mono mt-0.5 truncate">
             CASE {incident.id} · {incident.category.toUpperCase()}
           </div>
         </div>
@@ -301,7 +315,7 @@ export function CaseView({
             <InfoCards analysis={analysis} loading={analyzing} />
           ) : (
             <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#087C68]">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#087C68]">
                 Complaint-Based Case ({incident.category})
               </div>
               <h2 className="text-base font-semibold text-[#103C32] mt-1">
@@ -312,7 +326,7 @@ export function CaseView({
               </p>
               {measurements.length > 0 && (
                 <div className="mt-4 pt-3 border-t border-[#E6EEE8] space-y-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#103C32]">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#103C32]">
                     Recorded Field Measurements
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -321,11 +335,11 @@ export function CaseView({
                         <div className="font-semibold text-[#103C32]">
                           {m.metric}: <span className="tabular-nums">{m.value} {m.unit}</span>
                         </div>
-                        <div className="text-[11px] text-[#5B7066] mt-0.5">
+                        <div className="text-xs text-[#5B7066] mt-0.5">
                           {m.source || 'Reporter-entered'} · {m.verificationState.replace('_', ' ')}
                         </div>
                         {m.observedAt && (
-                          <div className="text-[10px] text-[#4A5F55] mt-0.5">
+                          <div className="text-xs text-[#4A5F55] mt-0.5">
                             Observed {new Date(m.observedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
                           </div>
                         )}
@@ -360,7 +374,7 @@ export function CaseView({
                     <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
                         <div className="font-semibold text-[#103C32] truncate">{ev.originalName}</div>
-                        <div className="text-[11px] text-[#4A5F55]">
+                        <div className="text-xs text-[#4A5F55]">
                           {(ev.sizeBytes / 1024).toFixed(0)} KB · {ev.verificationState}
                         </div>
                       </div>
@@ -405,7 +419,7 @@ export function CaseView({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-semibold text-[#103C32]">Corrective Task Checklist</h2>
-                  <p className="text-[11px] text-[#5B7066]">
+                  <p className="text-xs text-[#5B7066]">
                     Completing a task does not automatically close the case.
                   </p>
                 </div>
@@ -479,7 +493,7 @@ export function CaseView({
                               <div className={done ? 'line-through text-[#4A5F55]' : 'font-medium text-[#103C32]'}>
                                 {t.title}
                               </div>
-                              <div className="text-[11px] text-[#4A5F55]">
+                              <div className="text-xs text-[#4A5F55]">
                                 {t.assigneeName || 'Unassigned'}
                                 {t.dueDate ? ` · Due ${t.dueDate}` : ''}
                               </div>
@@ -508,6 +522,9 @@ export function CaseView({
             <>
               <StatusControl
                 incident={incident}
+                openTasksCount={tasks.filter((t) => t.status !== 'completed').length}
+                actionEventsCount={events.filter((e) => e.kind === 'action').length}
+                onConflictRefresh={refreshCaseFromServer}
                 onStatusUpdated={async (updated) => {
                   setIncident(updated);
                   await refreshCaseFromServer();
@@ -515,7 +532,10 @@ export function CaseView({
               />
               <ActionForm
                 incident={incident}
-                onEventAdded={(ev) => setEvents((prev) => [ev, ...prev])}
+                onEventAdded={async (ev) => {
+                  setEvents((prev) => [ev, ...prev]);
+                  await refreshCaseFromServer();
+                }}
               />
             </>
           )}
@@ -528,7 +548,7 @@ export function CaseView({
         <aside className="space-y-4 w-full">
           {/* What to do now */}
           <div className="rounded-xl bg-[#103C32] text-white p-5 space-y-2.5">
-            <div className="text-[11px] uppercase tracking-wider text-[#B0EFD1] font-semibold">
+            <div className="text-xs uppercase tracking-wider text-[#B0EFD1] font-semibold">
               Human-in-the-loop guidance
             </div>
             <h2 className="text-base font-semibold text-white">What to do now</h2>
@@ -549,7 +569,7 @@ export function CaseView({
             <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
               <h2 className="text-sm font-semibold text-[#103C32]">Case Owner &amp; Flags</h2>
               <div>
-                <label htmlFor="case-owner-select" className="block text-[11px] text-[#5B7066] mb-1">
+                <label htmlFor="case-owner-select" className="block text-xs text-[#5B7066] mb-1">
                   Assigned officer
                 </label>
                 <select
@@ -570,6 +590,7 @@ export function CaseView({
               <label className="flex items-center gap-2 text-xs text-[#103C32] cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={flagSaving || incident.status === 'closed'}
                   checked={Boolean(incident.isUrgent)}
                   onChange={(e) => handleToggleFlag('isUrgent', e.target.checked)}
                   className="accent-rose-700"
@@ -579,6 +600,7 @@ export function CaseView({
               <label className="flex items-center gap-2 text-xs text-[#103C32] cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={flagSaving || incident.status === 'closed'}
                   checked={Boolean(incident.monitoringRequired)}
                   onChange={(e) => handleToggleFlag('monitoringRequired', e.target.checked)}
                   className="accent-[#087C68]"
@@ -591,12 +613,12 @@ export function CaseView({
           {/* Cited Reference Standard */}
           {primaryStd && (
             <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
-              <div className="text-[11px] uppercase tracking-wider text-[#087C68] font-semibold">
+              <div className="text-xs uppercase tracking-wider text-[#087C68] font-semibold">
                 Reference Standard
               </div>
               <h2 className="text-base font-semibold text-[#103C32]">{primaryStd.name}</h2>
               <p className="text-xs text-[#5B7066]">{primaryStd.thresholdText}</p>
-              <div className="text-[11px] text-[#4A5F55]">{primaryStd.version}</div>
+              <div className="text-xs text-[#4A5F55]">{primaryStd.version}</div>
               <div className="flex flex-col gap-2 pt-1">
                 <a
                   href={primaryStd.sourceUrl}

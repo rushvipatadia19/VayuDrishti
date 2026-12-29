@@ -417,7 +417,7 @@ function DashboardViewInner() {
                         <Link href={`/cases/${encodeURIComponent(inc.id)}`} className="hover:underline">
                           {inc.title}
                         </Link>
-                        <div className="text-[11px] font-normal text-[#4A5F55] sm:hidden">
+                        <div className="text-xs font-normal text-[#4A5F55] sm:hidden">
                           {inc.locationName} · {formatDateOnly(inc.updatedAt || inc.createdAt)}
                         </div>
                       </td>
@@ -428,7 +428,7 @@ function DashboardViewInner() {
                         {formatDateTime(inc.updatedAt || inc.createdAt)}
                       </td>
                       <td className="py-2.5 pr-2">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${pill.cls}`}>
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${pill.cls}`}>
                           {pill.label}
                         </span>
                       </td>
@@ -457,7 +457,7 @@ function DashboardViewInner() {
               <h2 className="text-base font-semibold text-[#103C32]">
                 {activeStation ? `${activeStation.name} trend` : 'Station trend'}
               </h2>
-              <p className="text-[11px] text-[#4A5F55]">
+              <p className="text-xs text-[#4A5F55]">
                 {pollutant} concentration (µg/m³) · Last {days} days of available readings
               </p>
             </div>
@@ -472,7 +472,7 @@ function DashboardViewInner() {
                       setPollutant(m);
                       updateUrl(selectedStationId, m, days);
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${
                       pollutant === m ? 'bg-[#103C32] text-white' : 'text-[#4F665B] hover:text-[#103C32]'
                     }`}
                   >
@@ -519,7 +519,7 @@ function DashboardViewInner() {
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[#103C32]">Community</h2>
-                <Link href="/updates?tab=community" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+                <Link href="/updates?tab=community" className="text-xs font-semibold text-[#087C68] hover:underline">
                   View all →
                 </Link>
               </div>
@@ -533,7 +533,7 @@ function DashboardViewInner() {
                     className="block p-2.5 rounded-xl bg-[#F7FAF8] hover:bg-[#ECF5F0] transition"
                   >
                     <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{c.title}</div>
-                    <div className="text-[10px] text-[#4A5F55] mt-0.5">{c.areaLabel} · {formatDateOnly(c.createdAt)}</div>
+                    <div className="text-xs text-[#4A5F55] mt-0.5">{c.areaLabel} · {formatDateOnly(c.createdAt)}</div>
                   </Link>
                 ))
               )}
@@ -542,7 +542,7 @@ function DashboardViewInner() {
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-[#103C32]">Bulletins</h2>
-                <Link href="/updates?tab=bulletins" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+                <Link href="/updates?tab=bulletins" className="text-xs font-semibold text-[#087C68] hover:underline">
                   View all →
                 </Link>
               </div>
@@ -555,7 +555,7 @@ function DashboardViewInner() {
                     return (
                       <div key={n.id} className="block p-2.5 rounded-lg bg-[#F7FAF8]">
                         <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{n.title}</div>
-                        <div className="text-[11px] text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
+                        <div className="text-xs text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
                       </div>
                     );
                   }
@@ -568,7 +568,7 @@ function DashboardViewInner() {
                       className="block p-2.5 rounded-lg bg-[#F7FAF8] hover:bg-[#ECF5F0] transition"
                     >
                       <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{n.title}</div>
-                      <div className="text-[11px] text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
+                      <div className="text-xs text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
                     </a>
                   );
                 })

@@ -14,7 +14,7 @@ import {
 } from '@/lib/db';
 import { PatchIncidentSchema } from '@/lib/schemas';
 import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
-import { demoGetIncident, demoGetReadings, demoUpdateIncident } from '@/lib/demo/store';
+import { demoGetIncident, demoGetLatestResearch, demoGetReadings, demoUpdateIncident } from '@/lib/demo/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +49,7 @@ export async function GET(
       incident: demoRes.incident,
       events: filterEventsForViewer(demoRes.events, isStaff),
       analysis: demoRes.analysis,
-      research: null,
+      research: isStaff ? demoGetLatestResearch(id) : null,
       readings,
       measurements: demoRes.measurements ?? [],
       tasks: isStaff ? demoRes.tasks : [],

@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { NextRequest } from 'next/server';
 import {
-  DEMO_ACCOUNTS,
   DEMO_COOKIE_NAME,
   DEMO_OFFICER_ACCOUNT,
   DEMO_RESIDENT_ACCOUNT,
@@ -25,8 +24,28 @@ function getSigningSecret(): string {
   return secret;
 }
 
+function getDemoPassword(role: 'resident' | 'officer'): string | null {
+  const fromEnv =
+    role === 'officer'
+      ? process.env.DEMO_OFFICER_PASSWORD
+      : process.env.DEMO_RESIDENT_PASSWORD;
+  if (fromEnv && fromEnv.length >= 6) return fromEnv;
+  return null;
+}
+
 function sign(payloadB64: string): string {
   return createHmac('sha256', getSigningSecret()).update(payloadB64).digest('base64url');
+}
+
+export function getDemoUserByRole(role: 'resident' | 'officer'): DemoSessionUser {
+  const acct = role === 'officer' ? DEMO_OFFICER_ACCOUNT : DEMO_RESIDENT_ACCOUNT;
+  return {
+    id: acct.id,
+    email: acct.email,
+    name: acct.name,
+    role: acct.role,
+    isDemoSession: true,
+  };
 }
 
 export function authenticateDemoCredentials(
@@ -34,17 +53,19 @@ export function authenticateDemoCredentials(
   password: string
 ): DemoSessionUser | null {
   const norm = email.trim().toLowerCase();
-  const match = DEMO_ACCOUNTS.find(
-    (a) => a.email.toLowerCase() === norm && a.password === password
-  );
-  if (!match) return null;
-  return {
-    id: match.id,
-    email: match.email,
-    name: match.name,
-    role: match.role,
-    isDemoSession: true,
-  };
+  const target =
+    norm === DEMO_RESIDENT_ACCOUNT.email.toLowerCase()
+      ? DEMO_RESIDENT_ACCOUNT
+      : norm === DEMO_OFFICER_ACCOUNT.email.toLowerCase()
+        ? DEMO_OFFICER_ACCOUNT
+        : null;
+  if (!target) return null;
+  const expected = getDemoPassword(target.role);
+  if (!expected) return null;
+  const a = Buffer.from(password, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  return getDemoUserByRole(target.role);
 }
 
 export function createDemoCookieValue(user: DemoSessionUser): string {
@@ -81,22 +102,10 @@ export function verifyDemoCookieValue(raw: string | undefined): DemoSessionUser 
     };
     if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
     if (parsed.id === DEMO_RESIDENT_ACCOUNT.id && parsed.role === 'resident') {
-      return {
-        id: DEMO_RESIDENT_ACCOUNT.id,
-        email: DEMO_RESIDENT_ACCOUNT.email,
-        name: DEMO_RESIDENT_ACCOUNT.name,
-        role: 'resident',
-        isDemoSession: true,
-      };
+      return getDemoUserByRole('resident');
     }
     if (parsed.id === DEMO_OFFICER_ACCOUNT.id && parsed.role === 'officer') {
-      return {
-        id: DEMO_OFFICER_ACCOUNT.id,
-        email: DEMO_OFFICER_ACCOUNT.email,
-        name: DEMO_OFFICER_ACCOUNT.name,
-        role: 'officer',
-        isDemoSession: true,
-      };
+      return getDemoUserByRole('officer');
     }
     return null;
   } catch {

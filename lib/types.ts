@@ -227,6 +227,7 @@ export interface PriorityAssessment {
 export interface OfficerQueueCounts {
   all: number;
   active: number;
+  newCount?: number;
   needsAction: number;
   unassigned: number;
   overdue: number;

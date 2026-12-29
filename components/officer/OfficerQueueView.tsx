@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Incident, IncidentCategory, OfficerQueueCounts, PriorityAssessment } from '@/lib/types';
@@ -10,7 +10,7 @@ import { formatDateOnly } from '@/lib/format';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 
-type TabKey = 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
+type TabKey = 'all' | 'new' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
 
 interface EnrichedIncident extends Incident {
   priority: PriorityAssessment;
@@ -27,101 +27,136 @@ interface QueuePayload {
   tasksSchemaReady: boolean;
 }
 
+const VALID_TABS = new Set<TabKey>(['all', 'new', 'active', 'needs_action', 'overdue', 'monitoring', 'closed']);
+
+/**
+ * Single-source-of-truth URL-driven Officer Queue View.
+ * - No competing state/URL effects.
+ * - Cancels stale in-flight requests with AbortController.
+ * - Keeps previous rows visible during refreshes (no skeleton flash on focus/30s poll).
+ * - Clamps page when results shrink.
+ */
 export function OfficerQueueView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { isDemoSession } = useAuth();
 
-  const urlTab = (searchParams.get('tab') as TabKey) || 'all';
-  const urlCategory = (searchParams.get('category') as 'all' | IncidentCategory) || 'all';
-  const urlAssigned = (searchParams.get('assigned') as 'all' | 'me' | 'unassigned') || 'all';
-  const urlStationId = searchParams.get('stationId') || '';
-  const urlSort = (searchParams.get('sort') as 'priority' | 'newest') || 'priority';
-  const urlQuery = searchParams.get('q') || '';
-  const urlPage = Math.max(1, Number(searchParams.get('page') || 1) || 1);
+  const rawTab = searchParams.get('tab') as TabKey | null;
+  const tab: TabKey = rawTab && VALID_TABS.has(rawTab) ? rawTab : 'all';
+  const rawCat = searchParams.get('category');
+  const category: 'all' | IncidentCategory =
+    rawCat === 'air' || rawCat === 'waste' || rawCat === 'noise' || rawCat === 'water' ? rawCat : 'all';
+  const rawAssigned = searchParams.get('assigned');
+  const assigned: 'all' | 'me' | 'unassigned' =
+    rawAssigned === 'me' || rawAssigned === 'unassigned' ? rawAssigned : 'all';
+  const stationId = searchParams.get('stationId') || '';
+  const sort: 'priority' | 'newest' = searchParams.get('sort') === 'newest' ? 'newest' : 'priority';
+  const qParam = searchParams.get('q') || '';
+  const page = Math.max(1, Number(searchParams.get('page') || 1) || 1);
 
-  const [tab, setTab] = useState<TabKey>(urlTab);
-  const [category, setCategory] = useState<'all' | IncidentCategory>(urlCategory);
-  const [assigned, setAssigned] = useState<'all' | 'me' | 'unassigned'>(urlAssigned);
-  const [stationId, setStationId] = useState<string>(urlStationId);
-  const [sort, setSort] = useState<'priority' | 'newest'>(urlSort);
-  const [query, setQuery] = useState(urlQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
-  const [page, setPage] = useState(urlPage);
-
+  const [searchDraft, setSearchDraft] = useState(qParam);
   const [data, setData] = useState<QueuePayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync state when URL changes externally (e.g. Sidebar links, Back/Forward)
-  useEffect(() => {
-    setTab(urlTab);
-    setCategory(urlCategory);
-    setAssigned(urlAssigned);
-    setStationId(urlStationId);
-    setSort(urlSort);
-    setQuery(urlQuery);
-    setDebouncedQuery(urlQuery);
-    setPage(urlPage);
-  }, [urlTab, urlCategory, urlAssigned, urlStationId, urlSort, urlQuery, urlPage]);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // Debounce free-text search
   useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedQuery(query);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [query]);
+    setSearchDraft(qParam);
+  }, [qParam]);
 
-  // Sync filters into URL so back navigation restores the queue cleanly
-  useEffect(() => {
-    const sp = new URLSearchParams();
-    if (tab !== 'all') sp.set('tab', tab);
-    if (category !== 'all') sp.set('category', category);
-    if (assigned !== 'all') sp.set('assigned', assigned);
-    if (stationId) sp.set('stationId', stationId);
-    if (sort !== 'priority') sp.set('sort', sort);
-    if (debouncedQuery.trim()) sp.set('q', debouncedQuery.trim());
-    if (page > 1) sp.set('page', String(page));
-    const qs = sp.toString();
-    const nextUrl = qs ? `/cases?${qs}` : '/cases';
-    if (nextUrl !== (searchParams.toString() ? `/cases?${searchParams.toString()}` : '/cases')) {
-      router.replace(nextUrl, { scroll: false });
-    }
-  }, [tab, category, assigned, stationId, sort, debouncedQuery, page, router, searchParams]);
-
-  const fetchQueue = (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    const sp = new URLSearchParams({
-      tab,
-      category,
-      assigned,
-      sort,
-      q: debouncedQuery.trim(),
-      page: String(page),
-      pageSize: '20',
-    });
-    if (stationId) sp.set('stationId', stationId);
-    api<QueuePayload>(`/api/officer/incidents?${sp.toString()}`, { signal })
-      .then((res) => setData(res))
-      .catch((err) => {
-        if ((err as Error).name !== 'AbortError') {
-          setError((err as Error).message || 'Could not load case queue.');
+  const updateParams = useCallback(
+    (patch: Record<string, string | number | null | undefined>) => {
+      const sp = new URLSearchParams(searchParams.toString());
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null || v === undefined || v === '' || (k === 'tab' && v === 'all') || (k === 'category' && v === 'all') || (k === 'assigned' && v === 'all') || (k === 'sort' && v === 'priority') || (k === 'page' && Number(v) <= 1)) {
+          sp.delete(k);
+        } else {
+          sp.set(k, String(v));
         }
-      })
-      .finally(() => setLoading(false));
-  };
+      }
+      const qs = sp.toString();
+      router.replace(qs ? `/cases?${qs}` : '/cases', { scroll: false });
+    },
+    [router, searchParams]
+  );
+
+  // Debounce search input -> URL update
+  useEffect(() => {
+    if (searchDraft.trim() === qParam.trim()) return;
+    const t = setTimeout(() => {
+      updateParams({ q: searchDraft.trim(), page: 1 });
+    }, 280);
+    return () => clearTimeout(t);
+  }, [searchDraft, qParam, updateParams]);
+
+  const fetchQueue = useCallback(
+    (silent = false) => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+
+      if (!silent) {
+        if (data === null) setInitialLoading(true);
+        else setRefreshing(true);
+      }
+      setError(null);
+
+      const sp = new URLSearchParams({
+        tab,
+        category,
+        assigned,
+        sort,
+        q: qParam.trim(),
+        page: String(page),
+        pageSize: '20',
+      });
+      if (stationId) sp.set('stationId', stationId);
+
+      api<QueuePayload>(`/api/officer/incidents?${sp.toString()}`, { signal: ctrl.signal })
+        .then((res) => {
+          setData(res);
+          const maxPage = Math.max(1, Math.ceil(res.total / res.pageSize));
+          if (page > maxPage) {
+            updateParams({ page: maxPage });
+          }
+        })
+        .catch((err) => {
+          if ((err as Error).name !== 'AbortError') {
+            setError((err as Error).message || 'Could not load case queue.');
+          }
+        })
+        .finally(() => {
+          if (abortRef.current === ctrl) {
+            setInitialLoading(false);
+            setRefreshing(false);
+          }
+        });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tab, category, assigned, stationId, sort, qParam, page, isDemoSession]
+  );
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    fetchQueue(ctrl.signal);
-    return () => ctrl.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, category, assigned, stationId, sort, debouncedQuery, page, isDemoSession]);
+    fetchQueue(false);
+    return () => abortRef.current?.abort();
+  }, [fetchQueue]);
+
+  // Silent background refresh on window focus and every 30s (no skeleton flash)
+  useEffect(() => {
+    const onFocus = () => fetchQueue(true);
+    const interval = setInterval(() => fetchQueue(true), 30_000);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [fetchQueue]);
 
   const tabs: { key: TabKey; label: string; count?: number }[] = [
     { key: 'all', label: 'All', count: data?.counts.all },
+    { key: 'new', label: 'New', count: data?.counts.newCount },
     { key: 'active', label: 'Active', count: data?.counts.active },
     { key: 'needs_action', label: 'Needs action', count: data?.counts.needsAction },
     { key: 'overdue', label: 'Cases with overdue tasks', count: data?.counts.overdue },
@@ -130,39 +165,33 @@ export function OfficerQueueView() {
   ];
 
   const clearFilters = () => {
-    setTab('all');
-    setCategory('all');
-    setAssigned('all');
-    setStationId('');
-    setSort('priority');
-    setQuery('');
-    setDebouncedQuery('');
-    setPage(1);
+    setSearchDraft('');
+    router.replace('/cases', { scroll: false });
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
-            Officer Operations
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Case Queue</h1>
-          <p className="text-sm text-[#5B7066]">
-            Filter, assign, investigate, and resolve air, waste, noise, and water complaints from one verified record.
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32]">Case queue</h1>
+          <p className="text-sm text-[#4A5F55] mt-0.5">
+            Filter, assign, investigate, and resolve air, waste &amp; land, noise, and water complaints.
           </p>
         </div>
-        <Link
-          href="/report"
-          className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFB67D] hover:bg-[#ffa863] text-[#103C32] text-sm font-semibold transition shrink-0"
-        >
-          + New report
-        </Link>
+        <div className="flex items-center gap-3 shrink-0">
+          {refreshing && <span className="text-xs text-[#4A5F55]">Updating…</span>}
+          <Link
+            href="/report"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#FFB67D] hover:bg-[#ffa863] text-[#103C32] text-sm font-semibold transition"
+          >
+            New report
+          </Link>
+        </div>
       </div>
 
       <section className="rounded-xl bg-white border border-[#DCE7DF] shadow-xs overflow-hidden">
         {/* Tabs */}
-        <div role="tablist" aria-label="Filter cases by stage" className="flex flex-wrap gap-1 px-4 pt-3 border-b border-[#E9EFEA]">
+        <div role="tablist" aria-label="Filter cases by stage" className="flex flex-wrap gap-1 px-4 pt-2 border-b border-[#E9EFEA]">
           {tabs.map((t) => {
             const active = tab === t.key;
             return (
@@ -171,11 +200,8 @@ export function OfficerQueueView() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => {
-                  setTab(t.key);
-                  setPage(1);
-                }}
-                className={`px-3.5 py-2.5 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
+                onClick={() => updateParams({ tab: t.key, page: 1 })}
+                className={`px-3 py-2.5 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 whitespace-nowrap ${
                   active
                     ? 'border-[#103C32] text-[#103C32]'
                     : 'border-transparent text-[#4A5F55] hover:text-[#103C32]'
@@ -183,7 +209,7 @@ export function OfficerQueueView() {
               >
                 <span>{t.label}</span>
                 {t.count !== undefined && (
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? 'bg-[#B0EFD1] text-[#103C32]' : 'bg-[#EFF4F1] text-[#4F665B]'}`}>
+                  <span className={`px-1.5 py-0.5 rounded-full text-xs tabular-nums ${active ? 'bg-[#B0EFD1] text-[#103C32]' : 'bg-[#EFF4F1] text-[#355246]'}`}>
                     {t.count}
                   </span>
                 )}
@@ -196,53 +222,41 @@ export function OfficerQueueView() {
         <div className="p-4 flex flex-col lg:flex-row gap-3 border-b border-[#E9EFEA] bg-[#FBFDFB]">
           <input
             type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search by ID, title, area, or owner…"
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
+            placeholder="Search by ID, title, area, or owner"
             aria-label="Search cases"
-            className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#D5E1DA] bg-white text-[#103C32] focus:outline-none focus:ring-2 focus:ring-[#103C32]/20"
+            className="flex-1 px-3.5 py-2 text-sm rounded-lg border border-[#D5E1DA] bg-white text-[#103C32] focus:outline-none focus:ring-2 focus:ring-[#103C32]/20"
           />
           <div className="flex flex-wrap gap-2">
             <select
               aria-label="Filter by category"
               value={category}
-              onChange={(e) => {
-                setCategory(e.target.value as 'all' | IncidentCategory);
-                setPage(1);
-              }}
-              className="px-3 py-2 text-xs font-medium rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+              onChange={(e) => updateParams({ category: e.target.value, page: 1 })}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-[#D5E1DA] bg-white text-[#103C32]"
             >
               <option value="all">All categories</option>
               <option value="air">Air</option>
-              <option value="waste">Waste &amp; Land</option>
+              <option value="waste">Waste &amp; land</option>
               <option value="noise">Noise</option>
               <option value="water">Water</option>
             </select>
             <select
               aria-label="Filter by owner"
               value={assigned}
-              onChange={(e) => {
-                setAssigned(e.target.value as 'all' | 'me' | 'unassigned');
-                setPage(1);
-              }}
-              className="px-3 py-2 text-xs font-medium rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+              onChange={(e) => updateParams({ assigned: e.target.value, page: 1 })}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-[#D5E1DA] bg-white text-[#103C32]"
             >
               <option value="all">All owners</option>
               <option value="me">Assigned to me</option>
               <option value="unassigned">Unassigned</option>
             </select>
             {stationId && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EAF6F0] border border-[#C8DDD0] text-xs font-medium text-[#103C32]">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EAF6F0] border border-[#C8DDD0] text-xs font-medium text-[#103C32]">
                 <span>Station: {stationId}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStationId('');
-                    setPage(1);
-                  }}
+                  onClick={() => updateParams({ stationId: null, page: 1 })}
                   aria-label="Clear station filter"
                   className="font-bold hover:text-rose-700"
                 >
@@ -253,10 +267,10 @@ export function OfficerQueueView() {
             <select
               aria-label="Sort queue"
               value={sort}
-              onChange={(e) => setSort(e.target.value as 'priority' | 'newest')}
-              className="px-3 py-2 text-xs font-medium rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+              onChange={(e) => updateParams({ sort: e.target.value, page: 1 })}
+              className="px-3 py-2 text-xs font-medium rounded-lg border border-[#D5E1DA] bg-white text-[#103C32]"
             >
-              <option value="priority">Sort: explainable priority</option>
+              <option value="priority">Sort: priority (newest first)</option>
               <option value="newest">Sort: newest update</option>
             </select>
           </div>
@@ -264,23 +278,23 @@ export function OfficerQueueView() {
 
         {/* Queue Rows */}
         <div className="p-4">
-          {loading ? (
+          {initialLoading ? (
             <div className="space-y-3">
               <Skeleton className="h-16 w-full rounded-xl" />
               <Skeleton className="h-16 w-full rounded-xl" />
               <Skeleton className="h-16 w-full rounded-xl" />
             </div>
           ) : error ? (
-            <ErrorBanner message={error} onRetry={fetchQueue} />
+            <ErrorBanner message={error} onRetry={() => fetchQueue(false)} />
           ) : !data || data.items.length === 0 ? (
             <div className="py-12 text-center space-y-2">
               <div className="text-sm font-semibold text-[#103C32]">No matching cases</div>
-              <p className="text-xs text-[#5B7066]">
-                {tab === 'all' && !query && category === 'all' && assigned === 'all'
+              <p className="text-xs text-[#4A5F55]">
+                {tab === 'all' && !qParam && category === 'all' && assigned === 'all' && !stationId
                   ? 'No incidents have been submitted yet.'
                   : 'Try broadening your filters or clearing your search.'}
               </p>
-              {(tab !== 'all' || query || category !== 'all' || assigned !== 'all') && (
+              {(tab !== 'all' || qParam || category !== 'all' || assigned !== 'all' || stationId) && (
                 <button
                   type="button"
                   onClick={clearFilters}
@@ -291,52 +305,52 @@ export function OfficerQueueView() {
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[#EDF3EF]">
+            <div className={`divide-y divide-[#EDF3EF] ${refreshing ? 'opacity-70 transition-opacity' : ''}`}>
               {data.items.map((inc) => (
                 <Link
                   key={inc.id}
                   href={`/cases/${encodeURIComponent(inc.id)}`}
-                  className="py-3.5 px-2 -mx-2 rounded-xl hover:bg-[#F7FAF8] flex flex-col md:flex-row md:items-center justify-between gap-3 transition"
+                  className="py-3.5 px-2 -mx-2 rounded-lg hover:bg-[#F7FAF8] flex flex-col md:flex-row md:items-center justify-between gap-3 transition"
                 >
                   <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span
                         className={`px-2 py-0.5 rounded-full font-semibold ${
                           inc.priority.tier === 'urgent'
                             ? 'bg-rose-100 text-rose-800'
                             : inc.priority.tier === 'needs_review'
-                            ? 'bg-amber-100 text-amber-800'
-                            : inc.priority.tier === 'resolved'
-                            ? 'bg-[#D8F3E5] text-[#104A2E]'
-                            : 'bg-[#EFF4F1] text-[#355246]'
+                              ? 'bg-amber-100 text-amber-800'
+                              : inc.priority.tier === 'resolved'
+                                ? 'bg-[#D8F3E5] text-[#104A2E]'
+                                : 'bg-[#EFF4F1] text-[#355246]'
                         }`}
                       >
                         {inc.priority.label}
                       </span>
-                      <span className="uppercase tracking-wider text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32]">
-                        {inc.category}
+                      <span className="capitalize font-medium px-2 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32]">
+                        {inc.category === 'waste' ? 'Waste & land' : inc.category}
                       </span>
                       {inc.pollutant && (
-                        <span className="text-[#4F665B] font-mono">
+                        <span className="text-[#355246] font-mono tabular-nums">
                           {inc.pollutant}: {inc.reportedValue !== null ? `${inc.reportedValue} µg/m³` : 'unmetered'}
                         </span>
                       )}
                       <span className="text-[#4A5F55] font-mono">{inc.id.slice(0, 8)}</span>
                     </div>
-                    <div className="text-sm font-semibold text-[#103C32]">{inc.title}</div>
-                    <div className="text-xs text-[#5B7066]">
-                      {inc.locationName} · Owner: <strong>{inc.assignedOfficerName || 'Unassigned'}</strong>
+                    <div className="text-[15px] font-semibold text-[#103C32]">{inc.title}</div>
+                    <div className="text-[13px] text-[#4A5F55]">
+                      {inc.locationName} — Owner: <strong>{inc.assignedOfficerName || 'Unassigned'}</strong>
                       {inc.openTasksCount > 0 && (
-                        <> · {inc.openTasksCount} open task{inc.openTasksCount === 1 ? '' : 's'}</>
+                        <>, {inc.openTasksCount} open task{inc.openTasksCount === 1 ? '' : 's'}</>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#4A5F55]">{inc.priority.reasons.join(' · ')}</div>
+                    <div className="text-xs text-[#4A5F55]">{inc.priority.reasons.join('; ')}</div>
                   </div>
                   <div className="flex md:flex-col items-center md:items-end justify-between shrink-0 gap-1 text-xs">
                     <span className="px-2.5 py-0.5 rounded-full bg-[#E9EFEA] text-[#103C32] font-medium capitalize">
                       {inc.status.replace('_', ' ')}
                     </span>
-                    <span className="text-[11px] text-[#4A5F55] tabular-nums">
+                    <span className="text-xs text-[#4A5F55] tabular-nums">
                       {formatDateOnly(inc.createdAt)}
                     </span>
                   </div>
@@ -348,26 +362,26 @@ export function OfficerQueueView() {
 
         {/* Pagination */}
         {data && data.total > data.pageSize && (
-          <div className="px-4 py-3 border-t border-[#E9EFEA] flex items-center justify-between text-xs text-[#5B7066]">
-            <span>
+          <div className="px-4 py-3 border-t border-[#E9EFEA] flex items-center justify-between text-xs text-[#4A5F55]">
+            <span className="tabular-nums">
               Page {data.page} of {Math.ceil(data.total / data.pageSize)} ({data.total} cases)
             </span>
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1 rounded-full border border-[#DCE7DF] disabled:opacity-40"
+                onClick={() => updateParams({ page: Math.max(1, page - 1) })}
+                className="px-3 py-1.5 rounded-full border border-[#DCE7DF] disabled:opacity-40"
               >
-                ← Prev
+                Prev
               </button>
               <button
                 type="button"
                 disabled={page * data.pageSize >= data.total}
-                onClick={() => setPage((p) => p + 1)}
-                className="px-3 py-1 rounded-full border border-[#DCE7DF] disabled:opacity-40"
+                onClick={() => updateParams({ page: page + 1 })}
+                className="px-3 py-1.5 rounded-full border border-[#DCE7DF] disabled:opacity-40"
               >
-                Next →
+                Next
               </button>
             </div>
           </div>

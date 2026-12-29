@@ -24,7 +24,8 @@ module.exports = {
         'aqi-severe': '#7b0000',
       },
       fontFamily: {
-        sans: ['system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
+        sans: ['var(--font-dm-sans)', 'var(--font-devanagari)', 'system-ui', 'sans-serif'],
+        serif: ['var(--font-cormorant)', 'var(--font-devanagari)', 'Georgia', 'serif'],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
       },
       borderRadius: {

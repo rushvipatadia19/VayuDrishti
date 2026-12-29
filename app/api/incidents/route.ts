@@ -1,8 +1,10 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import {
   DbError,
   createIncident,
+  getDbClient,
   getStation,
   listPublicIncidents,
   toPublicIncidentSummary,
@@ -15,9 +17,9 @@ import { demoCreateIncident, getDemoWorkspace } from '@/lib/demo/store';
 export async function GET(req: NextRequest) {
   const demoUser = getDemoUserFromRequest(req);
   if (demoUser) {
-    // 25 privacy-safe community summaries derived directly from the shared 40 demo incidents
+    // Privacy-safe community summaries derived directly from the shared demo workspace
     const ws = getDemoWorkspace();
-    const summaries = ws.incidents.slice(0, 25).map(toPublicIncidentSummary);
+    const summaries = ws.incidents.map(toPublicIncidentSummary);
     return ok(summaries);
   }
 
@@ -131,7 +133,26 @@ export async function POST(req: NextRequest) {
       ...parsed.data,
       reporterId,
     });
-    return ok(incident, 'Created', 201);
+
+    // Issue a one-time server-hashed claim token for guest submissions (Phase 1.4)
+    let claimToken: string | undefined;
+    if (!reporterId) {
+      const db = getDbClient();
+      if (db) {
+        const rawToken = randomBytes(24).toString('base64url');
+        const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        const { error: tokErr } = await db
+          .from('incidents')
+          .update({ claim_token_hash: tokenHash, claim_token_expires_at: expiresAt })
+          .eq('id', incident.id);
+        if (!tokErr) {
+          claimToken = rawToken;
+        }
+      }
+    }
+
+    return ok(claimToken ? { ...incident, claimToken } : incident, 'Created', 201);
   } catch (err) {
     if (err instanceof DbError) {
       return fail(err.message, err.status, err.code);

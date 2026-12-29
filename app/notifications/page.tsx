@@ -93,7 +93,7 @@ export default function NotificationsPage() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.14em] text-[#087C68] font-semibold">
+          <div className="text-xs uppercase tracking-[0.14em] text-[#087C68] font-semibold">
             Inbox
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">

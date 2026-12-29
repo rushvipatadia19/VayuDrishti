@@ -542,7 +542,7 @@ export async function listReporterIncidents(reporterId: string): Promise<Inciden
 
 export async function listOfficerQueue(params: {
   viewerId: string;
-  tab: 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
+  tab: 'all' | 'new' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
   category: 'all' | IncidentCategory;
   assigned: 'all' | 'me' | 'unassigned';
   stationId?: string;
@@ -593,6 +593,7 @@ export async function listOfficerQueue(params: {
   const counts: OfficerQueueCounts = {
     all: enriched.length,
     active: enriched.filter((i) => i.status !== 'closed').length,
+    newCount: enriched.filter((i) => i.status === 'open' && !i.assignedOfficerId).length,
     needsAction: enriched.filter((i) => i.status !== 'closed' && (i.priority.tier === 'urgent' || i.priority.tier === 'needs_review')).length,
     unassigned: enriched.filter((i) => i.status !== 'closed' && !i.assignedOfficerId).length,
     overdue: enriched.filter((i) => i.status !== 'closed' && i.priority.hasOverdueTask).length,
@@ -602,6 +603,7 @@ export async function listOfficerQueue(params: {
 
   const needle = params.q.trim().toLowerCase();
   const filtered = enriched.filter((inc) => {
+    if (params.tab === 'new' && !(inc.status === 'open' && !inc.assignedOfficerId)) return false;
     if (params.tab === 'active' && inc.status === 'closed') return false;
     if (params.tab === 'needs_action' && !(inc.status !== 'closed' && (inc.priority.tier === 'urgent' || inc.priority.tier === 'needs_review'))) return false;
     if (params.tab === 'overdue' && !(inc.status !== 'closed' && inc.priority.hasOverdueTask)) return false;

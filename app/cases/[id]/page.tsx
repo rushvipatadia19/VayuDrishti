@@ -54,17 +54,21 @@ export default function CasePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadCase = () => {
+  const loadCase = (silent = false) => {
     if (!id) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     api<CasePayload>(`/api/incidents/${encodeURIComponent(id)}`)
       .then((res) => setPayload(res))
       .catch((err) => {
-        setError((err as Error).message || 'Could not load case record.');
-        setPayload(null);
+        if (!silent) {
+          setError((err as Error).message || 'Could not load case record.');
+          setPayload(null);
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   };
 
   useEffect(() => {
@@ -163,7 +167,7 @@ export default function CasePage() {
       tasksSchemaReady={payload.tasksSchemaReady}
       initialEvidence={payload.evidence}
       evidenceSchemaReady={payload.evidenceSchemaReady}
-      onRefresh={loadCase}
+      onRefresh={() => loadCase(true)}
     />
   );
 }

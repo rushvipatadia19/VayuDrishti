@@ -17,6 +17,7 @@ import { formatDateOnly } from '@/lib/format';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { StationPanel } from '@/components/dashboard/StationPanel';
+import type { OfficerMapIncident } from '@/app/api/officer/map/route';
 
 const IndiaMap = dynamic(
   () => import('@/components/dashboard/IndiaMap').then((m) => ({ default: m.IndiaMap })),
@@ -53,6 +54,8 @@ function OfficerOverviewInner() {
   const [queue, setQueue] = useState<QueuePayload | null>(null);
   const [stationCases, setStationCases] = useState<EnrichedIncident[] | null>(null);
   const [stations, setStations] = useState<StationSummary[]>([]);
+  const [mapIncidents, setMapIncidents] = useState<OfficerMapIncident[]>([]);
+  const [unmappedIncidents, setUnmappedIncidents] = useState<OfficerMapIncident[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>(urlStationId);
   const [loading, setLoading] = useState(true);
   const [loadingStations, setLoadingStations] = useState(true);
@@ -61,8 +64,18 @@ function OfficerOverviewInner() {
   const loadQueue = () => {
     setLoading(true);
     setError(null);
-    api<QueuePayload>('/api/officer/incidents?tab=active&sort=priority&pageSize=6')
-      .then((qData) => setQueue(qData))
+    Promise.all([
+      api<QueuePayload>('/api/officer/incidents?tab=active&sort=priority&pageSize=6'),
+      api<{ mapped: OfficerMapIncident[]; unmapped: OfficerMapIncident[] }>('/api/officer/map').catch(() => ({
+        mapped: [],
+        unmapped: [],
+      })),
+    ])
+      .then(([qData, mapData]) => {
+        setQueue(qData);
+        setMapIncidents(mapData.mapped || []);
+        setUnmappedIncidents(mapData.unmapped || []);
+      })
       .catch((err) => setError((err as Error).message || 'Could not load officer overview.'))
       .finally(() => setLoading(false));
   };
@@ -148,11 +161,12 @@ function OfficerOverviewInner() {
 
   // Exact predicate links matching queue counts across BOTH stores
   const kpis = [
-    { label: 'Needs action', value: counts.needsAction, href: '/cases?tab=needs_action', tone: 'text-rose-700', hint: 'Urgent or awaiting triage' },
-    { label: 'Active cases', value: counts.active, href: '/cases?tab=active', tone: 'text-[#103C32]', hint: 'Open through action taken' },
-    { label: 'Unassigned', value: counts.unassigned, href: '/cases?tab=active&assigned=unassigned', tone: 'text-amber-800', hint: 'Active with no owner' },
-    { label: 'Cases with overdue tasks', value: counts.overdue, href: '/cases?tab=overdue', tone: 'text-rose-800', hint: 'Past due corrective work' },
-    { label: 'Monitoring', value: counts.monitoring, href: '/cases?tab=monitoring', tone: 'text-[#087C68]', hint: 'Follow-up scheduled' },
+    { label: 'New', value: counts.newCount ?? 0, href: '/cases?tab=new', tone: 'text-[#087C68]' },
+    { label: 'Needs action', value: counts.needsAction, href: '/cases?tab=needs_action', tone: 'text-rose-700' },
+    { label: 'Active', value: counts.active, href: '/cases?tab=active', tone: 'text-[#103C32]' },
+    { label: 'Unassigned', value: counts.unassigned, href: '/cases?tab=active&assigned=unassigned', tone: 'text-amber-800' },
+    { label: 'Cases with overdue tasks', value: counts.overdue, href: '/cases?tab=overdue', tone: 'text-rose-800' },
+    { label: 'Monitoring', value: counts.monitoring, href: '/cases?tab=monitoring', tone: 'text-[#087C68]' },
   ];
 
   return (
@@ -160,7 +174,7 @@ function OfficerOverviewInner() {
       {/* Compact Header Banner */}
       <section className="rounded-xl bg-[#103C32] text-white px-5 py-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#B0EFD1] font-semibold">
+          <div className="text-xs uppercase tracking-[0.16em] text-[#B0EFD1] font-semibold">
             Officer Operations
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-white">Overview</h1>
@@ -183,23 +197,25 @@ function OfficerOverviewInner() {
 
       {!isDemoSession && !queue.tasksSchemaReady && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2 text-xs text-amber-900">
-          Optional migration notice: run <code className="font-mono">002_ecosignal_integration.sql</code> in Supabase to enable persistent corrective tasks, assignments, and overdue tracking.
+          Corrective task tracking is not enabled on this server yet. Contact your administrator to complete database setup.
         </div>
       )}
 
-      {/* 5 Clickable KPI Tiles (exact active totals across full dataset) */}
-      <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3" aria-label="National case queue counts">
+      {/* Compact Single-Row Summary Bar */}
+      <section
+        className="rounded-xl bg-white border border-[#DCE7DF] px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2.5"
+        aria-label="National case queue counts"
+      >
         {kpis.map((k) => (
           <Link
             key={k.label}
             href={k.href}
-            className="rounded-xl bg-white border border-[#DCE7DF] hover:border-[#087C68] p-3.5 shadow-xs transition flex flex-col justify-between gap-1"
+            className="inline-flex items-baseline gap-2 hover:underline underline-offset-4"
           >
-            <div className="text-[11px] font-medium text-[#5B7066] leading-snug">{k.label}</div>
-            <div className={`text-2xl font-bold tabular-nums leading-none ${k.tone}`}>
+            <span className={`text-xl font-bold tabular-nums leading-none ${k.tone}`}>
               {k.value}
-            </div>
-            <div className="text-[11px] text-[#4A5F55]">{k.hint}</div>
+            </span>
+            <span className="text-[13px] font-medium text-[#355246]">{k.label}</span>
           </Link>
         ))}
       </section>
@@ -208,10 +224,11 @@ function OfficerOverviewInner() {
       <section id="air-map" className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start scroll-mt-4">
         <div className="lg:col-span-7 xl:col-span-8 space-y-3 min-w-0">
           {loadingStations ? (
-            <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-2xl" />
+            <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-xl" />
           ) : (
             <IndiaMap
               stations={stations}
+              incidents={mapIncidents}
               selectedStationId={selectedStationId || null}
               onSelectStation={handleSelectStation}
               heightClassName="h-[340px] sm:h-[390px]"
@@ -226,6 +243,26 @@ function OfficerOverviewInner() {
               onClose={clearStationFilter}
             />
           )}
+
+          {unmappedIncidents.length > 0 && (
+            <div className="rounded-xl bg-white border border-[#DCE7DF] p-4 space-y-2">
+              <div className="text-[13px] font-semibold text-[#103C32]">
+                Active cases without map coordinates ({unmappedIncidents.length})
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {unmappedIncidents.slice(0, 6).map((u) => (
+                  <Link
+                    key={u.id}
+                    href={`/cases/${encodeURIComponent(u.id)}`}
+                    className="px-3 py-2 rounded-lg bg-[#F7FAF8] hover:bg-[#EAF6F0] border border-[#E3EBE5] text-[13px] transition truncate"
+                  >
+                    <span className="font-medium text-[#103C32]">{u.title}</span>
+                    <span className="block text-xs text-[#4A5F55] truncate">{u.locationName}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Priority Queue */}
@@ -233,7 +270,7 @@ function OfficerOverviewInner() {
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-[#103C32]">Priority Queue</h2>
-              <p className="text-[11px] text-[#5B7066]">
+              <p className="text-xs text-[#5B7066]">
                 {selectedStation ? `Linked to ${selectedStation.name}` : `National active queue (${counts.active})`}
               </p>
             </div>
@@ -246,7 +283,7 @@ function OfficerOverviewInner() {
           </div>
 
           {selectedStation && (
-            <div className="flex items-center justify-between gap-2 rounded-full bg-[#EAF6F0] border border-[#C8DDD0] px-3 py-1 text-[11px] text-[#103C32]">
+            <div className="flex items-center justify-between gap-2 rounded-full bg-[#EAF6F0] border border-[#C8DDD0] px-3 py-1 text-xs text-[#103C32]">
               <span className="truncate font-medium">Station: {selectedStation.name}</span>
               <button
                 type="button"
@@ -272,7 +309,7 @@ function OfficerOverviewInner() {
                   href={`/cases/${encodeURIComponent(inc.id)}`}
                   className="py-2.5 block hover:bg-[#F7FAF8] -mx-2 px-2 rounded-xl transition space-y-1"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <span className={`px-2 py-0.5 rounded-full border font-semibold ${tierBadge(inc.priority.tier)}`}>
                       {inc.priority.label}
                     </span>
@@ -281,10 +318,10 @@ function OfficerOverviewInner() {
                   <div className="text-xs font-semibold text-[#103C32] line-clamp-1">
                     {inc.title}
                   </div>
-                  <div className="text-[11px] text-[#5B7066] truncate">
+                  <div className="text-xs text-[#5B7066] truncate">
                     Owner: <strong>{inc.assignedOfficerName || 'Unassigned'}</strong> · {formatDateOnly(inc.createdAt)}
                   </div>
-                  <div className="text-[11px] text-[#4A5F55] line-clamp-1">
+                  <div className="text-xs text-[#4A5F55] line-clamp-1">
                     {inc.priority.reasons[0]}
                   </div>
                 </Link>
@@ -309,12 +346,12 @@ function OfficerOverviewInner() {
               href={`/compliance?standard=${encodeURIComponent(std.id)}`}
               className="block p-3 rounded-xl bg-[#F7FAF8] hover:bg-[#ECF5F0] border border-[#E3EBE5] transition"
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#087C68]">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-[#087C68]">
                 <span>{std.code}</span>
                 <span className="capitalize text-[#5B7066]">{std.category === 'waste' ? 'Waste & land' : std.category}</span>
               </div>
               <div className="text-xs font-semibold text-[#103C32] mt-1">{std.name}</div>
-              <div className="text-[11px] text-[#5B7066] mt-0.5 line-clamp-2">
+              <div className="text-xs text-[#5B7066] mt-0.5 line-clamp-2">
                 {std.thresholdText}
               </div>
             </Link>

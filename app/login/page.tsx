@@ -4,10 +4,10 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
-import { DEMO_OFFICER_ACCOUNT, DEMO_RESIDENT_ACCOUNT } from '@/lib/demo/constants';
 import '@/components/auth/auth.css';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
+type LoginPortal = 'resident' | 'officer';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,37 +19,36 @@ export default function LoginPage() {
     signIn,
     signUp,
     requestPasswordReset,
-    signInDemo,
+    signInDemoRole,
     signOut,
   } = useAuth();
 
+  const [portal, setPortal] = useState<LoginPortal>('resident');
   const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [demoExpanded, setDemoExpanded] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [demoBusy, setDemoBusy] = useState<'resident' | 'officer' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  function switchPortal(next: LoginPortal) {
+    setPortal(next);
+    setError(null);
+    setMessage(null);
+    // Officers cannot publicly sign up
+    if (next === 'officer' && mode === 'signup') {
+      setMode('signin');
+    }
+  }
+
   function switchMode(next: AuthMode) {
     setMode(next);
     setError(null);
     setMessage(null);
-  }
-
-  async function handleCopy(label: string, val: string) {
-    try {
-      await navigator.clipboard.writeText(val);
-      setCopiedKey(label);
-      window.setTimeout(() => setCopiedKey(null), 1600);
-    } catch {
-      // clipboard blocked
-    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -67,6 +66,10 @@ export default function LoginPage() {
     }
 
     if (mode === 'signup') {
+      if (portal === 'officer') {
+        setError('Officer accounts are created by an administrator.');
+        return;
+      }
       if (!fullName.trim()) {
         setError('Please enter your full name.');
         return;
@@ -96,16 +99,20 @@ export default function LoginPage() {
     setSubmitting(false);
     if (res.error) {
       setError(res.error);
-    } else {
-      router.push('/overview');
+      return;
     }
+    if (portal === 'officer' && res.role !== 'officer' && res.role !== 'admin') {
+      await signOut();
+      setError('This account does not have officer access. Switch to Resident sign-in or contact an administrator.');
+      return;
+    }
+    router.push('/overview');
   }
 
   async function handleDemoLogin(target: 'resident' | 'officer') {
-    const acct = target === 'officer' ? DEMO_OFFICER_ACCOUNT : DEMO_RESIDENT_ACCOUNT;
     setError(null);
     setDemoBusy(target);
-    const res = await signInDemo(acct.email, acct.password);
+    const res = await signInDemoRole(target);
     setDemoBusy(null);
     if (res.error) {
       setError(res.error);
@@ -116,14 +123,13 @@ export default function LoginPage() {
 
   return (
     <div className="vayu-auth-shell min-h-screen w-full relative overflow-hidden flex flex-col lg:flex-row">
-      {/* Right-side illustrated plume landscape (full-bleed right 60% on desktop, compact banner on mobile) */}
+      {/* Right-side illustrated plume landscape */}
       <div className="hidden lg:block absolute inset-0 pointer-events-none select-none" aria-hidden="true">
         <img
           src="/auth/login-landscape.jpg"
           alt=""
           className="w-full h-full object-cover object-right"
         />
-        {/* Subtle atmospheric mist drift over upper-right plume only */}
         <div
           className="vayu-auth-mist absolute right-[6%] top-[12%] w-[38%] h-[36%] rounded-full blur-3xl"
           style={{
@@ -132,23 +138,22 @@ export default function LoginPage() {
         />
       </div>
 
-      {/* Left 40% Editorial Column */}
+      {/* Left Editorial Column */}
       <div className="relative z-10 w-full lg:w-[46%] min-h-screen flex flex-col justify-between px-6 sm:px-12 lg:pl-[8.5%] lg:pr-8 py-8">
-        {/* Top-left minimal wordmark */}
         <Link
           href="/"
-          className="inline-flex items-center gap-2.5 text-[#0B4939] self-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4939] rounded"
+          className="inline-flex items-center gap-2.5 text-[#0B4939] self-start min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4939] rounded"
         >
           <svg className="w-7 h-5 text-[#0B4939]" viewBox="0 0 36 22" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
             <path d="M2 7c5-4 10-4 15 0s10 4 15-1" />
             <path d="M5 13c5-3.5 9-3.5 14 0s8 3.5 13-1" />
             <path d="M9 18.5c4-2 7-2 11 0" opacity="0.72" />
           </svg>
-          <span className="vayu-auth-serif text-[23px] leading-none text-[#172E25]">VayuDrishti</span>
+          <span className="vayu-auth-serif text-[24px] leading-none text-[#172E25]">VayuDrishti</span>
         </Link>
 
         {/* Compact illustration strip on mobile */}
-        <div className="lg:hidden my-6 rounded-2xl overflow-hidden border border-[#E6DACB] h-40">
+        <div className="lg:hidden my-4 rounded-xl overflow-hidden border border-[#E6DACB] h-40">
           <img
             src="/auth/login-landscape.jpg"
             alt="Misty forest landscape rising from chimneys"
@@ -157,26 +162,25 @@ export default function LoginPage() {
         </div>
 
         {/* Borderless Centered Form */}
-        <div className="vayu-auth-enter w-full max-w-[400px] my-auto py-8">
+        <div className="vayu-auth-enter w-full max-w-[400px] my-auto py-6">
           {user ? (
             <div className="space-y-6">
               <div>
-                <h1 className="vayu-auth-serif text-[44px] sm:text-[50px] leading-[1.02] text-[#172E25]">
-                  Account <span className="vayu-auth-italic">active</span>
+                <h1 className="vayu-auth-serif text-[40px] sm:text-[46px] leading-[1.05] text-[#172E25]">
+                  Account active
                 </h1>
                 <p className="text-[15px] text-[#565D56] mt-2">
                   Signed in as <strong>{displayName}</strong> ({role}
-                  {isDemoSession ? ' · Isolated Demo' : ''}).
+                  {isDemoSession ? ', sample mode' : ''}).
                 </p>
               </div>
               <div className="flex flex-col gap-3 max-w-[280px]">
                 <button
                   type="button"
                   onClick={() => router.push('/overview')}
-                  className="vayu-auth-btn inline-flex items-center justify-center gap-3"
+                  className="vayu-auth-btn inline-flex items-center justify-center min-h-[44px]"
                 >
-                  <span>Open overview</span>
-                  <span className="vayu-auth-arrow" aria-hidden="true">→</span>
+                  Open overview
                 </button>
                 <button
                   type="button"
@@ -184,55 +188,78 @@ export default function LoginPage() {
                     await signOut();
                     router.refresh();
                   }}
-                  className="text-left text-sm text-[#565D56] hover:text-[#172E25] underline py-1 self-start"
+                  className="text-left text-sm text-[#565D56] hover:text-[#172E25] underline min-h-[44px] self-start"
                 >
                   {isDemoSession ? 'Exit demo session' : 'Sign out'}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-5">
+              {/* Visible Resident / Officer Switch */}
+              <div
+                role="tablist"
+                aria-label="Sign-in portal"
+                className="inline-flex w-full rounded-full border border-[#D8CEC0] bg-white/60 p-1"
+              >
+                {(['resident', 'officer'] as const).map((tab) => {
+                  const active = portal === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => switchPortal(tab)}
+                      className={`flex-1 min-h-[44px] rounded-full text-sm font-medium capitalize transition-colors ${
+                        active
+                          ? 'bg-[#0B4939] text-[#F8EFE4]'
+                          : 'text-[#3F4840] hover:text-[#172E25]'
+                      }`}
+                    >
+                      {tab}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div>
-                <h1 className="vayu-auth-serif text-[46px] sm:text-[54px] leading-[1.02] text-[#172E25]">
-                  {mode === 'signin' && (
-                    <>
-                      Welcome <span className="vayu-auth-italic">back</span>
-                    </>
-                  )}
-                  {mode === 'signup' && (
-                    <>
-                      Create <span className="vayu-auth-italic">account</span>
-                    </>
-                  )}
-                  {mode === 'forgot' && (
-                    <>
-                      Reset <span className="vayu-auth-italic">password</span>
-                    </>
-                  )}
+                <h1 className="vayu-auth-serif text-[38px] sm:text-[44px] leading-[1.06] text-[#172E25]">
+                  {mode === 'signin'
+                    ? portal === 'officer'
+                      ? 'Officer sign in'
+                      : 'Welcome back'
+                    : mode === 'signup'
+                      ? 'Create account'
+                      : 'Reset password'}
                 </h1>
                 <p className="text-[15px] text-[#565D56] mt-2">
-                  {mode === 'signin' && 'Sign in to track your reports.'}
-                  {mode === 'signup' && 'Register as a resident to file and follow concerns.'}
-                  {mode === 'forgot' && 'We will send a password recovery link to your email.'}
+                  {mode === 'signin'
+                    ? portal === 'officer'
+                      ? 'Sign in with an authorized officer account.'
+                      : 'Sign in to track your reports.'
+                    : mode === 'signup'
+                      ? 'Register as a resident to file and follow reports.'
+                      : 'We will send a password recovery link to your email.'}
                 </p>
               </div>
 
               {error && (
-                <div role="alert" className="text-xs text-rose-800 border-l-2 border-rose-700 pl-3 py-1">
+                <div role="alert" className="text-sm text-rose-800 border-l-2 border-rose-700 pl-3 py-1">
                   {error}
                 </div>
               )}
 
               {message && (
-                <div role="status" className="text-xs text-[#0B4939] border-l-2 border-[#0B4939] pl-3 py-1">
+                <div role="status" className="text-sm text-[#0B4939] border-l-2 border-[#0B4939] pl-3 py-1">
                   {message}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-5">
-                {mode === 'signup' && (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {mode === 'signup' && portal === 'resident' && (
                   <div>
-                    <label htmlFor="auth-fullname" className="block text-xs text-[#565D56]">
+                    <label htmlFor="auth-fullname" className="block text-sm text-[#565D56]">
                       Full name
                     </label>
                     <input
@@ -241,14 +268,14 @@ export default function LoginPage() {
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      className="vayu-auth-input"
+                      className="vayu-auth-input min-h-[44px]"
                       autoComplete="name"
                     />
                   </div>
                 )}
 
                 <div>
-                  <label htmlFor="auth-email" className="block text-xs text-[#565D56]">
+                  <label htmlFor="auth-email" className="block text-sm text-[#565D56]">
                     Email address
                   </label>
                   <input
@@ -257,14 +284,14 @@ export default function LoginPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="vayu-auth-input"
+                    className="vayu-auth-input min-h-[44px]"
                     autoComplete="email"
                   />
                 </div>
 
                 {mode !== 'forgot' && (
                   <div>
-                    <label htmlFor="auth-password" className="block text-xs text-[#565D56]">
+                    <label htmlFor="auth-password" className="block text-sm text-[#565D56]">
                       Password
                     </label>
                     <div className="relative">
@@ -274,14 +301,14 @@ export default function LoginPage() {
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="vayu-auth-input pr-10"
+                        className="vayu-auth-input min-h-[44px] pr-11"
                         autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-[#565D56] hover:text-[#172E25]"
+                        className="absolute right-0 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#565D56] hover:text-[#172E25]"
                       >
                         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.6} viewBox="0 0 24 24" aria-hidden="true">
                           {showPassword ? (
@@ -298,10 +325,10 @@ export default function LoginPage() {
                   </div>
                 )}
 
-                {mode === 'signup' && (
+                {mode === 'signup' && portal === 'resident' && (
                   <>
                     <div>
-                      <label htmlFor="auth-confirm" className="block text-xs text-[#565D56]">
+                      <label htmlFor="auth-confirm" className="block text-sm text-[#565D56]">
                         Confirm password
                       </label>
                       <input
@@ -310,22 +337,22 @@ export default function LoginPage() {
                         required
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="vayu-auth-input"
+                        className="vayu-auth-input min-h-[44px]"
                         autoComplete="new-password"
                       />
                     </div>
-                    <p className="text-[11px] text-[#565D56]">
-                      Minimum 8 characters. Public registrations create <strong>Resident</strong> accounts only.
+                    <p className="text-[13px] text-[#565D56]">
+                      Minimum 8 characters. Public registrations create Resident accounts only.
                     </p>
                   </>
                 )}
 
                 {mode === 'signin' && (
-                  <div className="flex justify-end -mt-2">
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={() => switchMode('forgot')}
-                      className="text-xs text-[#565D56] hover:text-[#0B4939] transition-colors"
+                      className="text-sm text-[#565D56] hover:text-[#0B4939] min-h-[44px] px-1 transition-colors"
                     >
                       Forgot password?
                     </button>
@@ -335,105 +362,76 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="vayu-auth-btn w-full flex items-center justify-center relative cursor-pointer"
+                  className="vayu-auth-btn w-full min-h-[44px] flex items-center justify-center cursor-pointer"
                 >
-                  <span>
-                    {submitting
-                      ? 'Please wait…'
-                      : mode === 'signin'
-                      ? 'Sign in'
+                  {submitting
+                    ? 'Please wait…'
+                    : mode === 'signin'
+                      ? portal === 'officer'
+                        ? 'Sign in as officer'
+                        : 'Sign in'
                       : mode === 'signup'
-                      ? 'Create account'
-                      : 'Send reset link'}
-                  </span>
-                  <span className="vayu-auth-arrow absolute right-5" aria-hidden="true">→</span>
+                        ? 'Create account'
+                        : 'Send reset link'}
                 </button>
               </form>
 
-              {/* Mode toggle */}
-              <div className="text-center text-xs text-[#565D56] pt-1">
-                {mode === 'signin' ? (
-                  <>
-                    New here?{' '}
-                    <button
-                      type="button"
-                      onClick={() => switchMode('signup')}
-                      className="text-[#172E25] underline hover:text-[#0B4939] font-medium"
-                    >
-                      Create account
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Already registered?{' '}
-                    <button
-                      type="button"
-                      onClick={() => switchMode('signin')}
-                      className="text-[#172E25] underline hover:text-[#0B4939] font-medium"
-                    >
-                      Sign in
-                    </button>
-                  </>
-                )}
-              </div>
+              {/* Mode toggle (no public sign-up in Officer mode) */}
+              {portal === 'resident' ? (
+                <div className="text-center text-sm text-[#565D56]">
+                  {mode === 'signin' ? (
+                    <>
+                      New here?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signup')}
+                        className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1"
+                      >
+                        Create account
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already registered?{' '}
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signin')}
+                        className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1"
+                      >
+                        Sign in
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-center text-sm text-[#565D56]">
+                  Officer access is granted by an administrator.
+                </p>
+              )}
 
-              {/* Subtle expandable isolated demo accounts */}
-              <div className="pt-3 border-t border-[#DED4C6]">
-                <button
-                  type="button"
-                  onClick={() => setDemoExpanded((v) => !v)}
-                  aria-expanded={demoExpanded}
-                  className="w-full text-center text-xs text-[#565D56] hover:text-[#0B4939] transition-colors"
-                >
-                  Explore demo accounts {demoExpanded ? '▴' : '▾'}
-                </button>
-
-                {demoExpanded && (
-                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {[
-                      {
-                        key: 'resident' as const,
-                        title: 'Resident Demo',
-                        desc: 'Report concerns and track responses.',
-                        acct: DEMO_RESIDENT_ACCOUNT,
-                      },
-                      {
-                        key: 'officer' as const,
-                        title: 'Officer Demo',
-                        desc: 'Review incidents and manage corrective actions.',
-                        acct: DEMO_OFFICER_ACCOUNT,
-                      },
-                    ].map(({ key, title, desc, acct }) => (
-                      <div key={key} className="pt-2.5 border-t border-[#D8CEC0] flex flex-col gap-2">
-                        <div>
-                          <div className="font-semibold text-[#172E25]">{title}</div>
-                          <div className="text-[11px] text-[#565D56]">{desc}</div>
-                        </div>
-                        <div className="text-[10.5px] font-mono text-[#565D56] space-y-0.5 break-all">
-                          <div>{acct.email}</div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span>{acct.password}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(key, `${acct.email}\n${acct.password}`)}
-                              className="underline text-[#0B4939] font-sans shrink-0"
-                            >
-                              {copiedKey === key ? 'Copied' : 'Copy'}
-                            </button>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={demoBusy !== null}
-                          onClick={() => handleDemoLogin(key)}
-                          className="text-left text-xs font-semibold text-[#0B4939] hover:underline disabled:opacity-50"
-                        >
-                          {demoBusy === key ? 'Signing in…' : 'Try demo →'}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              {/* Two visible passwordless demo buttons (no credentials printed on screen) */}
+              <div className="pt-4 border-t border-[#DED4C6] space-y-2.5">
+                <p className="text-[13px] text-[#565D56] text-center">
+                  Explore with sample accounts
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => handleDemoLogin('resident')}
+                    className="min-h-[44px] px-4 rounded-full border border-[#0B4939] text-sm font-medium text-[#0B4939] hover:bg-[#0B4939]/5 disabled:opacity-50 transition"
+                  >
+                    {demoBusy === 'resident' ? 'Opening…' : 'Try resident demo'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => handleDemoLogin('officer')}
+                    className="min-h-[44px] px-4 rounded-full border border-[#0B4939] text-sm font-medium text-[#0B4939] hover:bg-[#0B4939]/5 disabled:opacity-50 transition"
+                  >
+                    {demoBusy === 'officer' ? 'Opening…' : 'Try officer demo'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -442,9 +440,8 @@ export default function LoginPage() {
         {/* Bottom-left Back to home */}
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs text-[#565D56] hover:text-[#172E25] self-start transition-colors"
+          className="inline-flex items-center gap-2 text-sm text-[#565D56] hover:text-[#172E25] self-start min-h-[44px] transition-colors"
         >
-          <span aria-hidden="true">←</span>
           <span>Back to home</span>
         </Link>
       </div>

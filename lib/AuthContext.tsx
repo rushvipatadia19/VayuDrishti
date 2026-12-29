@@ -16,10 +16,11 @@ interface AuthContextType {
   isDemoSession: boolean;
   loading: boolean;
   accessToken: string | null;
-  signIn: (email: string, pass: string) => Promise<{ error?: string }>;
+  signIn: (email: string, pass: string) => Promise<{ error?: string; role?: UserRole }>;
   signUp: (email: string, pass: string, fullName?: string) => Promise<{ error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   signInDemo: (email: string, pass: string) => Promise<{ error?: string }>;
+  signInDemoRole: (role: 'resident' | 'officer') => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   refreshRole: () => Promise<void>;
 }
@@ -37,6 +38,7 @@ const AuthContext = createContext<AuthContextType>({
   signUp: async () => ({ error: 'Auth not initialized' }),
   requestPasswordReset: async () => ({ error: 'Auth not initialized' }),
   signInDemo: async () => ({ error: 'Auth not initialized' }),
+  signInDemoRole: async () => ({ error: 'Auth not initialized' }),
   signOut: async () => {},
   refreshRole: async () => {},
 });
@@ -105,14 +107,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyDemoSession]);
 
   const fetchVerifiedRole = useCallback(
-    async (token: string | null, expectedUserId: string, fallbackEmail?: string) => {
+    async (token: string | null, expectedUserId: string, fallbackEmail?: string): Promise<UserRole | null> => {
       const seq = ++reqSeqRef.current;
       if (!token) {
         if (seq === reqSeqRef.current) {
           setRole('resident');
           setAuthState('guest');
         }
-        return;
+        return null;
       }
 
       try {
@@ -120,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         });
-        if (seq !== reqSeqRef.current) return;
+        if (seq !== reqSeqRef.current) return null;
 
         if (!res.ok) {
           setRole('resident');
@@ -131,30 +133,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setAccessToken(null);
             setDisplayName('Guest');
           }
-          return;
+          return null;
         }
 
         const json = (await res.json()) as {
           success?: boolean;
           data?: { id?: string; role?: string; email?: string };
         };
-        if (seq !== reqSeqRef.current) return;
+        if (seq !== reqSeqRef.current) return null;
 
         if (json?.data?.id && json.data.id !== expectedUserId) {
           clearIdentity('error', 'Identity verification mismatch.');
-          return;
+          return null;
         }
 
         const serverRole = json?.data?.role;
-        setRole(serverRole === 'officer' || serverRole === 'admin' || serverRole === 'resident' ? serverRole : 'resident');
+        const resolvedRole: UserRole =
+          serverRole === 'officer' || serverRole === 'admin' || serverRole === 'resident'
+            ? serverRole
+            : 'resident';
+        setRole(resolvedRole);
         setDisplayName((fallbackEmail || json?.data?.email || 'User').split('@')[0]);
         setAuthError(null);
         setAuthState('verified');
+        return resolvedRole;
       } catch {
-        if (seq !== reqSeqRef.current) return;
+        if (seq !== reqSeqRef.current) return null;
         setRole('resident');
         setAuthError('Unable to reach role verification service.');
         setAuthState('error');
+        return null;
       }
     },
     [clearIdentity]
@@ -250,8 +258,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsDemoSession(false);
       setRole('resident');
       setAuthState('checking');
-      await fetchVerifiedRole(data.session.access_token, data.session.user.id, data.session.user.email);
+      const verifiedRole = await fetchVerifiedRole(data.session.access_token, data.session.user.id, data.session.user.email);
       setLoading(false);
+      return { role: verifiedRole ?? 'resident' };
     }
     return {};
   }
@@ -305,6 +314,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function signInDemoRole(targetRole: 'resident' | 'officer') {
+    try {
+      if (supabase) await supabase.auth.signOut().catch(() => null);
+      const res = await fetch('/api/demo/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: targetRole }),
+      });
+      const json = (await res.json()) as {
+        success?: boolean;
+        error?: string;
+        data?: { id: string; email: string; name: string; role: 'resident' | 'officer' };
+      };
+      if (!res.ok || !json.success || !json.data) {
+        return { error: json.error || 'Could not start demo session.' };
+      }
+      applyDemoSession(json.data);
+      return {};
+    } catch {
+      return { error: 'Network error starting demo session.' };
+    }
+  }
+
   async function refreshRole() {
     if (isDemoSession) {
       await fetchVerifiedDemoSession();
@@ -336,6 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signUp,
         requestPasswordReset,
         signInDemo,
+        signInDemoRole,
         signOut,
         refreshRole,
       }}

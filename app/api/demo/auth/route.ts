@@ -3,15 +3,21 @@ import { z } from 'zod';
 import {
   authenticateDemoCredentials,
   createDemoCookieValue,
+  getDemoUserByRole,
   getDemoUserFromRequest,
 } from '@/lib/demo/auth';
 import { DEMO_COOKIE_NAME } from '@/lib/demo/constants';
 import { ok, fail } from '@/lib/response';
 
-const DemoLoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
+const DemoLoginSchema = z.union([
+  z.object({
+    role: z.enum(['resident', 'officer']),
+  }),
+  z.object({
+    email: z.string().email(),
+    password: z.string().min(1),
+  }),
+]);
 
 export async function GET(req: NextRequest) {
   const user = getDemoUserFromRequest(req);
@@ -29,10 +35,14 @@ export async function POST(req: NextRequest) {
 
   const parsed = DemoLoginSchema.safeParse(body);
   if (!parsed.success) {
-    return fail('Enter valid demo email and password.', 400, 'VALIDATION');
+    return fail('Select a valid demo role or enter demo credentials.', 400, 'VALIDATION');
   }
 
-  const demoUser = authenticateDemoCredentials(parsed.data.email, parsed.data.password);
+  const demoUser =
+    'role' in parsed.data
+      ? getDemoUserByRole(parsed.data.role)
+      : authenticateDemoCredentials(parsed.data.email, parsed.data.password);
+
   if (!demoUser) {
     return fail('Invalid demo credentials.', 401, 'INVALID_CREDENTIALS');
   }

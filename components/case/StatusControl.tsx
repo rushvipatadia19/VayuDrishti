@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import type { CaseStatus, Incident } from '@/lib/types';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { useAuth } from '@/lib/AuthContext';
+import { api } from '@/lib/api';
 
 const ALLOWED_TRANSITIONS: Record<CaseStatus, CaseStatus[]> = {
   open: ['under_review'],
@@ -24,6 +24,8 @@ interface StatusControlProps {
   incident: Incident;
   onStatusUpdated: (updated: Incident) => void;
   onConflictRefresh?: () => void | Promise<void>;
+  openTasksCount?: number;
+  actionEventsCount?: number;
 }
 
 function formatClosureError(rawError: string | undefined, status: number): string {
@@ -46,20 +48,20 @@ function formatClosureError(rawError: string | undefined, status: number): strin
   return 'The case could not be updated. Please try again.';
 }
 
-export function StatusControl({ incident, onStatusUpdated, onConflictRefresh }: StatusControlProps) {
-  const { user, role, accessToken } = useAuth();
+export function StatusControl({
+  incident,
+  onStatusUpdated,
+  onConflictRefresh,
+  openTasksCount = 0,
+  actionEventsCount = 0,
+}: StatusControlProps) {
   const [targetStatus, setTargetStatus] = useState<CaseStatus | ''>('');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const isOfficerOrAdmin = Boolean(user) && (role === 'officer' || role === 'admin');
   const nextOptions = ALLOWED_TRANSITIONS[incident.status] ?? [];
-
-  if (!isOfficerOrAdmin) {
-    return null;
-  }
 
   if (incident.status === 'closed' || nextOptions.length === 0) {
     return (
@@ -79,6 +81,19 @@ export function StatusControl({ incident, onStatusUpdated, onConflictRefresh }: 
     (incident.status === 'under_review' && targetStatus === 'open') ||
     (incident.status === 'action_taken' && targetStatus === 'under_review');
 
+  const closureBlockers: string[] = [];
+  if (targetStatus === 'closed') {
+    if (openTasksCount > 0) {
+      closureBlockers.push(`Complete ${openTasksCount} open task${openTasksCount === 1 ? '' : 's'} first.`);
+    }
+    if (actionEventsCount === 0) {
+      closureBlockers.push('Record at least one corrective action before closing.');
+    }
+    if (reason.trim().length < 3) {
+      closureBlockers.push('Enter a resolution reason (at least 3 characters).');
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!targetStatus || saving) return;
@@ -92,31 +107,24 @@ export function StatusControl({ incident, onStatusUpdated, onConflictRefresh }: 
     setNotice(null);
 
     try {
-      const res = await fetch(`/api/incidents/${encodeURIComponent(incident.id)}`, {
+      const updated = await api<Incident>(`/api/incidents/${encodeURIComponent(incident.id)}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
         body: JSON.stringify({
           status: targetStatus,
           expectedVersion: incident.version,
           reason: reason.trim() || undefined,
         }),
       });
-      const json = (await res.json()) as { success?: boolean; data?: Incident; error?: string };
-      if (!res.ok || !json.success || !json.data) {
-        if (res.status === 409 && onConflictRefresh) {
-          await onConflictRefresh();
-        }
-        throw new Error(formatClosureError(json.error, res.status));
-      }
-      onStatusUpdated(json.data);
+      onStatusUpdated(updated);
       setTargetStatus('');
       setReason('');
-      setNotice(`Status updated to ${STATUS_LABEL[json.data.status]}.`);
+      setNotice(`Status updated to ${STATUS_LABEL[updated.status]}.`);
     } catch (err) {
-      setError((err as Error).message);
+      const msg = (err as Error).message || '';
+      if (msg.includes('conflict') || msg.includes('concurrently') || msg.includes('locked')) {
+        if (onConflictRefresh) await onConflictRefresh();
+      }
+      setError(formatClosureError(msg, msg.includes('conflict') ? 409 : 400));
     } finally {
       setSaving(false);
     }
@@ -177,12 +185,23 @@ export function StatusControl({ incident, onStatusUpdated, onConflictRefresh }: 
           </div>
         </div>
 
+        {closureBlockers.length > 0 && (
+          <div role="status" className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+            <div className="font-semibold">Before closing this case:</div>
+            <ul className="list-disc list-inside space-y-0.5">
+              {closureBlockers.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <Button
           type="submit"
-          disabled={!targetStatus || saving}
+          disabled={!targetStatus || saving || closureBlockers.length > 0}
           className="bg-[#14553D] hover:bg-[#0f422f] text-white text-xs"
         >
-          {saving ? 'Updating…' : 'Save Status Change'}
+          {saving ? 'Updating…' : 'Save status change'}
         </Button>
       </form>
     </Card>

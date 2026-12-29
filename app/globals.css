@@ -5,7 +5,7 @@
 body {
   background-color: #f4f5f0;
   color: #103c32;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-dm-sans), var(--font-devanagari), system-ui, sans-serif;
 }
 
 /* Blend sidebar scrollbar cleanly into the dark forest-green rail */

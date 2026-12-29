@@ -114,7 +114,7 @@ function AnalyticsPageInner() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+          <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Historical Baseline &amp; Summary Sample
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Environmental Analytics</h1>
@@ -163,32 +163,32 @@ function AnalyticsPageInner() {
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <Card className="p-4">
-              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">Stations ({stateFilter === 'ALL' ? 'All' : stateFilter})</div>
+              <div className="text-xs text-[#5B7066] uppercase font-semibold">Stations ({stateFilter === 'ALL' ? 'All' : stateFilter})</div>
               <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">{filteredStations.length}</div>
             </Card>
             <Card className="p-4">
-              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">Mean PM2.5 sub-index</div>
+              <div className="text-xs text-[#5B7066] uppercase font-semibold">Mean PM2.5 sub-index</div>
               <div className="text-xl font-bold text-[#103C32] mt-1">
                 {avgAqi !== null ? `${avgAqi} (${getBand(avgAqi).label})` : 'N/A'}
               </div>
             </Card>
             <Card className="p-4">
-              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">
+              <div className="text-xs text-[#5B7066] uppercase font-semibold">
                 Sample Open / Review
               </div>
               <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">
                 {statusCounts.open + statusCounts.under_review}
               </div>
-              <div className="text-[10px] text-[#7A8F86]">From {incidents.length} recent public records</div>
+              <div className="text-xs text-[#7A8F86]">From {incidents.length} recent public records</div>
             </Card>
             <Card className="p-4">
-              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">
+              <div className="text-xs text-[#5B7066] uppercase font-semibold">
                 Sample Actioned / Closed
               </div>
               <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">
                 {statusCounts.action_taken + statusCounts.closed}
               </div>
-              <div className="text-[10px] text-[#7A8F86]">From {incidents.length} recent public records</div>
+              <div className="text-xs text-[#7A8F86]">From {incidents.length} recent public records</div>
             </Card>
           </div>
 
@@ -206,7 +206,7 @@ function AnalyticsPageInner() {
                         setPollutant(m);
                         syncUrl(stateFilter, selectedStationId, m);
                       }}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold transition ${
                         pollutant === m ? 'bg-[#103C32] text-white' : 'text-[#4F665B]'
                       }`}
                     >
@@ -248,7 +248,7 @@ function AnalyticsPageInner() {
                 <h2 className="text-base font-semibold text-[#103C32]">
                   Recent Public Report Sample ({incidents.length} records)
                 </h2>
-                <p className="text-[11px] text-[#6B8076]">
+                <p className="text-xs text-[#6B8076]">
                   Independent of the state selector above; capped to the latest public summaries returned by <code>/api/incidents</code>.
                 </p>
               </div>

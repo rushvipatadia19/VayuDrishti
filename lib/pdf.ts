@@ -1,406 +1,430 @@
 import { jsPDF } from 'jspdf';
-import { Incident, CaseEvent, Analysis, Reading, IncidentResearch } from '@/lib/types';
-import { formatDateTime, formatDateOnly } from '@/lib/format';
+import type {
+  Analysis,
+  CaseEvent,
+  CaseEvidence,
+  CaseMeasurement,
+  CorrectiveAction,
+  Incident,
+  IncidentResearch,
+  Reading,
+} from '@/lib/types';
+import { formatDateOnly, formatDateTime } from '@/lib/format';
 
-interface CasePdfData {
+export interface CasePdfData {
   incident: Incident;
   events: CaseEvent[];
   analysis: Analysis | null;
   research?: IncidentResearch | null;
   readings: Reading[];
+  measurements?: CaseMeasurement[];
+  tasks?: CorrectiveAction[];
+  evidence?: CaseEvidence[];
+  viewerScope?: 'owner' | 'officer';
+  isDemo?: boolean;
+  resolveSignedEvidenceUrl?: (evidenceId: string) => Promise<string | null>;
+}
+
+/**
+ * Clean printable ASCII-safe fallback when no local Devanagari TTF font is loaded,
+ * preventing Helvetica from emitting garbled mojibake glyphs.
+ */
+function sanitizeForBuiltinFont(text: string): string {
+  return text
+    .replace(/वायुदृष्टि/g, 'VayuDrishti')
+    .replace(/µg\/m³/g, 'ug/m3')
+    .replace(/₹/g, 'INR ')
+    .replace(/[—–]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '?');
+}
+
+async function tryLoadUnicodeFont(doc: jsPDF): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const res = await fetch('/fonts/NotoSansDevanagari-Regular.ttf');
+    if (!res.ok) return false;
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const b64 = btoa(binary);
+    doc.addFileToVFS('NotoSansDevanagari-Regular.ttf', b64);
+    doc.addFont('NotoSansDevanagari-Regular.ttf', 'NotoDevanagari', 'normal');
+    doc.setFont('NotoDevanagari', 'normal');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function generateCasePdf(data: CasePdfData): Promise<void> {
-  const { incident, events, analysis, research, readings } = data;
+  const {
+    incident,
+    events,
+    analysis,
+    research,
+    readings,
+    measurements = [],
+    tasks = [],
+    evidence = [],
+    viewerScope = 'officer',
+    isDemo = Boolean(incident.isDemo),
+    resolveSignedEvidenceUrl,
+  } = data;
+
+  const isResidentPdf = viewerScope === 'owner';
+  const visibleEvents = isResidentPdf
+    ? events.filter((e) => e.visibility !== 'internal')
+    : events;
+  const visibleResearch = isResidentPdf ? null : research ?? null;
+  const visibleTasks = isResidentPdf ? [] : tasks;
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
 
+  const hasUnicodeFont = await tryLoadUnicodeFont(doc);
+  const safe = (input: string) => (hasUnicodeFont ? input : sanitizeForBuiltinFont(input));
+  const useFont = (style: 'normal' | 'bold' | 'italic') => {
+    if (hasUnicodeFont) doc.setFont('NotoDevanagari', 'normal');
+    else doc.setFont('helvetica', style);
+  };
+
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 16;
+  const margin = 15;
   const contentWidth = pageWidth - margin * 2;
+  const bottomLimit = pageHeight - 18;
   let y = margin;
 
-  function checkPageBreak(neededHeight: number) {
-    if (y + neededHeight > pageHeight - margin - 12) {
-      doc.addPage();
-      y = margin;
-      drawHeaderBadge();
-    }
-  }
-
-  function drawHeaderBadge() {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(8);
-    doc.setTextColor(110, 110, 110);
-    doc.text('VayuDrishti (वायुदृष्टि) · Environmental Incident Screening Report', margin, y);
+  function drawHeader() {
+    useFont('normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(74, 95, 85);
+    doc.text(safe('VayuDrishti · Environmental Case Report'), margin, 10);
     doc.text(
-      `Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`,
+      safe(`Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`),
       pageWidth - margin,
-      y,
+      10,
       { align: 'right' }
     );
-    y += 6;
-    doc.setDrawColor(210, 215, 210);
-    doc.line(margin, y, pageWidth - margin, y);
-    y += 6;
+    doc.setDrawColor(210, 222, 214);
+    doc.line(margin, 12.5, pageWidth - margin, 12.5);
+    y = 18;
   }
 
-  // Initial header
-  drawHeaderBadge();
+  function ensureSpace(neededMm: number, onNewPage?: () => void) {
+    if (y + neededMm > bottomLimit) {
+      doc.addPage();
+      drawHeader();
+      onNewPage?.();
+    }
+  }
 
-  // Document Title & Metadata
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.setTextColor(20, 60, 40); // Deep forest green
-  doc.text('ENVIRONMENTAL COMPLIANCE CASE REPORT', margin, y);
+  function drawSectionHeading(title: string) {
+    ensureSpace(12);
+    useFont('bold');
+    doc.setFontSize(11);
+    doc.setTextColor(16, 60, 50);
+    doc.text(safe(title), margin, y);
+    y += 2;
+    doc.setDrawColor(16, 60, 50);
+    doc.setLineWidth(0.35);
+    doc.line(margin, y, margin + contentWidth, y);
+    doc.setLineWidth(0.2);
+    y += 5;
+  }
+
+  function drawMeasuredBox(lines: string[], fillRgb: [number, number, number], borderRgb: [number, number, number], fontSize = 9, lineHeight = 4.6) {
+    useFont('normal');
+    doc.setFontSize(fontSize);
+    const pad = 4;
+    const needed = lines.length * lineHeight + pad * 2;
+    ensureSpace(Math.min(needed, 45));
+
+    // Paginate cleanly if a single box exceeds remaining height
+    let idx = 0;
+    while (idx < lines.length) {
+      const maxLines = Math.max(1, Math.floor((bottomLimit - y - pad * 2) / lineHeight));
+      const chunk = lines.slice(idx, idx + maxLines);
+      const boxH = chunk.length * lineHeight + pad * 2;
+      doc.setFillColor(...fillRgb);
+      doc.setDrawColor(...borderRgb);
+      doc.roundedRect(margin, y, contentWidth, boxH, 1.8, 1.8, 'FD');
+      doc.setTextColor(28, 45, 38);
+      chunk.forEach((line, i) => {
+        doc.text(line, margin + pad, y + pad + 3 + i * lineHeight);
+      });
+      y += boxH + 4;
+      idx += chunk.length;
+      if (idx < lines.length) {
+        doc.addPage();
+        drawHeader();
+      }
+    }
+  }
+
+  // ---- COVER SUMMARY ----
+  drawHeader();
+
+  useFont('bold');
+  doc.setFontSize(17);
+  doc.setTextColor(16, 60, 50);
+  doc.text(safe(isDemo ? 'Case Report (Sample Data)' : 'Environmental Case Report'), margin, y);
   y += 7;
 
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(70, 70, 70);
-  doc.text(`Case ID: ${incident.id}   |   Current Status: ${incident.status.toUpperCase()}`, margin, y);
-  y += 5;
-  doc.text(`Location: ${incident.locationName} ${incident.lat && incident.lng ? `(${incident.lat.toFixed(4)}°N, ${incident.lng.toFixed(4)}°E)` : ''}`, margin, y);
-  y += 8;
+  const titleLines = doc.splitTextToSize(safe(incident.title), contentWidth);
+  useFont('bold');
+  doc.setFontSize(12);
+  doc.setTextColor(23, 46, 37);
+  doc.text(titleLines, margin, y);
+  y += titleLines.length * 5.2 + 3;
 
-  // Incident Details Box
-  doc.setFillColor(248, 250, 248);
-  doc.setDrawColor(200, 220, 205);
-  doc.roundedRect(margin, y, contentWidth, 24, 2, 2, 'FD');
+  const catLabel = incident.category === 'waste' ? 'Waste & land' : incident.category;
+  const coordsLabel =
+    incident.lat !== null && incident.lng !== null
+      ? `${incident.lat.toFixed(4)}, ${incident.lng.toFixed(4)}`
+      : 'No coordinates recorded';
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(25, 45, 30);
-  doc.text(`Title: ${incident.title}`, margin + 4, y + 6);
+  const summaryRows = [
+    `Case ID: ${incident.id}`,
+    `Status: ${incident.status.replace('_', ' ')}   |   Category: ${catLabel}`,
+    `Location: ${incident.locationName} (${coordsLabel})`,
+    `Owner: ${incident.assignedOfficerName || 'Unassigned'}   |   Submitted: ${formatDateTime(incident.createdAt)}`,
+    `Last updated: ${formatDateTime(incident.updatedAt || incident.createdAt)}`,
+    incident.pollutant
+      ? `Air measurement: ${incident.pollutant} ${incident.reportedValue !== null ? `${incident.reportedValue} µg/m³` : '(not provided)'}`
+      : 'Air pollutant: Not applicable for this category',
+  ].map(safe);
+  drawMeasuredBox(summaryRows, [244, 248, 245], [206, 222, 212], 9, 4.8);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(60, 60, 60);
-  const descLines = doc.splitTextToSize(`Observations: ${incident.description || 'None provided'}`, contentWidth - 8);
-  doc.text(descLines.slice(0, 2), margin + 4, y + 12);
-
-  doc.setFont('helvetica', 'bold');
-  doc.text(
-    `Category: ${incident.category.toUpperCase()}   |   Pollutant: ${incident.pollutant ?? 'Not applicable'}   |   Reported Value: ${incident.reportedValue !== null ? `${incident.reportedValue}${incident.category === 'air' ? ' µg/m³' : ''}` : 'Observation only'}`,
-    margin + 4,
-    y + 20
+  // ---- FULL COMPLAINT DESCRIPTION ----
+  drawSectionHeading('Complaint Description');
+  const descLines = doc.splitTextToSize(
+    safe(incident.description?.trim() || 'No written description provided.'),
+    contentWidth - 8
   );
-  y += 28;
+  drawMeasuredBox(descLines, [252, 252, 250], [220, 228, 222], 9, 4.7);
 
-  // EVIDENCE PHOTO EMBEDDING
-  if (incident.imageUrl) {
-    checkPageBreak(55);
-    try {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(25, 45, 30);
-      doc.text('INCIDENT EVIDENCE PHOTOGRAPH', margin, y);
-      y += 4;
-
-      // Fetch and convert image to base64
-      const imgRes = await fetch(incident.imageUrl);
-      if (imgRes.ok) {
-        const blob = await imgRes.blob();
-        const base64 = await blobToBase64(blob);
-        const format = blob.type.includes('png') ? 'PNG' : 'JPEG';
-
-        const imgWidth = 65;
-        const imgHeight = 42;
-        doc.addImage(base64, format, margin, y, imgWidth, imgHeight);
-
-        // Photo metadata box beside image
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(80, 80, 80);
-        doc.text('Source: User-submitted attachment (unverified)', margin + imgWidth + 6, y + 8);
-        doc.text(`Submitted: ${formatDateTime(incident.createdAt)}`, margin + imgWidth + 6, y + 14);
-        doc.text('Verification: Pending officer field review', margin + imgWidth + 6, y + 20);
-        doc.text('Note: Automated check does not verify authenticity', margin + imgWidth + 6, y + 26);
-
-        y += imgHeight + 6;
-      }
-    } catch {
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(9);
-      doc.setTextColor(150, 60, 60);
-      doc.text('(Evidence photograph was uploaded but could not be embedded due to network/CORS restrictions)', margin, y);
-      y += 6;
-    }
+  // ---- NON-AIR / RECORDED MEASUREMENTS ----
+  if (measurements.length > 0) {
+    drawSectionHeading('Recorded Measurements');
+    const mLines = measurements.flatMap((m) =>
+      doc.splitTextToSize(
+        safe(`${m.metric}: ${m.value} ${m.unit} (${m.verificationState.replace('_', ' ')}) — ${m.source || 'Reporter-entered'}${m.observedAt ? ` · ${formatDateTime(m.observedAt)}` : ''}`),
+        contentWidth - 8
+      )
+    );
+    drawMeasuredBox(mLines, [248, 251, 249], [212, 226, 218], 8.5, 4.5);
   }
 
-  // STATUTORY ANALYSIS & THRESHOLD CHECK
-  checkPageBreak(50);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(20, 60, 40);
-  doc.text('STATUTORY THRESHOLD & ANOMALY EVALUATION', margin, y);
-  y += 5;
-
-  if (analysis) {
-    doc.setFillColor(252, 252, 250);
-    doc.setDrawColor(220, 220, 215);
-    doc.roundedRect(margin, y, contentWidth, 38, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(40, 40, 40);
-    doc.text(`Standard: ${analysis.standardRef.name} (${analysis.standardRef.clause})`, margin + 4, y + 6);
-
-    doc.setFont('helvetica', 'normal');
-    doc.text(
-      `Reference Limit: ${analysis.threshold.limit !== null ? `${analysis.threshold.limit} ${analysis.threshold.unit ?? ''}` : 'Not applicable'}   |   Observed: ${analysis.threshold.observed !== null ? `${analysis.threshold.observed} ${analysis.threshold.unit ?? ''}` : 'None'}   |   Ratio: ${analysis.threshold.ratio !== null ? `${analysis.threshold.ratio.toFixed(2)}x` : 'N/A'}`,
-      margin + 4,
-      y + 12
-    );
-
-    const statusLabel =
-      analysis.threshold.comparisonStatus === 'exceeded'
-        ? 'ABOVE SCREENING LIMIT (Human review required)'
-        : analysis.threshold.comparisonStatus === 'at_threshold'
-        ? 'AT THRESHOLD (Equals screening limit)'
-        : analysis.threshold.comparisonStatus === 'within_limit'
-        ? 'BELOW SCREENING LIMIT'
-        : analysis.threshold.comparisonStatus === 'awaiting_field_verification'
-        ? 'AWAITING FIELD VERIFICATION'
-        : 'INSUFFICIENT COMPARABLE DATA';
-    doc.setTextColor(analysis.threshold.exceeded === true ? 180 : 30, analysis.threshold.exceeded === true ? 30 : 100, 30);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`Screening Result: ${statusLabel}`, margin + 4, y + 18);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(50, 50, 50);
-    doc.text(
-      `Statistical Anomaly: ${analysis.isAnomaly ? 'Unusual vs baseline' : 'Not flagged'}   |   Z-Score: ${analysis.zScore !== null ? analysis.zScore.toFixed(2) : 'N/A'}`,
-      margin + 4,
-      y + 24
-    );
-
-    doc.text(
-      `Sub-index: ${analysis.currentAqi ?? 'N/A'} (${analysis.aqiBucket ?? 'Unavailable'})   |   Data Quality: ${analysis.dataQuality.toUpperCase()}`,
-      margin + 4,
-      y + 30
-    );
-
-    y += 42;
-
-    // AI / Rule Explanation
-    checkPageBreak(30);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(25, 45, 30);
-    doc.text('STATUTORY EXPLANATION & ACTION DIRECTIVE', margin, y);
-    y += 4;
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(50, 50, 50);
-    const expLines = doc.splitTextToSize(analysis.explanation, contentWidth);
-    doc.text(expLines, margin, y);
-    y += expLines.length * 4 + 3;
-
-    doc.setFont('helvetica', 'bold');
-    doc.text(`Recommended Next Step: ${analysis.nextStep}`, margin, y);
-    y += 7;
-  } else {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(9);
-    doc.setTextColor(110, 110, 110);
-    doc.text('No statutory analysis has been run on this incident yet.', margin, y);
-    y += 8;
-  }
-
-  // INCIDENT-SPECIFIC WEB RESEARCH & HISTORICAL COMPARISONS
-  checkPageBreak(35);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(20, 60, 40);
-  doc.text('SIMILAR INCIDENTS, HISTORICAL EVIDENCE & PRECEDENTS', margin, y);
-  y += 5;
-
-  if (research) {
-    // Summary
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(60, 60, 60);
-    const sumLines = doc.splitTextToSize(`Research Synthesis (${formatDateTime(research.createdAt)}): ${research.summary}`, contentWidth);
-    doc.text(sumLines, margin, y);
-    y += sumLines.length * 4 + 4;
-
-    // Similar historical cases
-    if (research.similarIncidents.length > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(30, 50, 35);
-      doc.text('Documented Similar Cases:', margin, y);
-      y += 4;
-
-      research.similarIncidents.forEach((c) => {
-        checkPageBreak(25);
-        doc.setFillColor(250, 252, 250);
-        doc.setDrawColor(215, 230, 220);
-        doc.roundedRect(margin, y, contentWidth, 20, 1.5, 1.5, 'FD');
-
-        doc.setFont('helvetica', 'bold');
+  // ---- EVIDENCE (SIGNED URLS OR LEGACY URL) ----
+  if (incident.imageUrl || evidence.length > 0) {
+    drawSectionHeading('Evidence');
+    if (evidence.length > 0) {
+      for (const ev of evidence) {
+        ensureSpace(10);
+        useFont('normal');
         doc.setFontSize(8.5);
-        doc.setTextColor(20, 50, 30);
-        const citeStr = c.citationIds.length > 0 ? ` [${c.citationIds.join(', ')}]` : '';
-        doc.text(`${c.title}${citeStr}`, margin + 3, y + 4.5);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(80, 80, 80);
-        doc.text(`Location: ${c.location}  |  Period: ${c.timePeriod}  |  Authority: ${c.authorityInvolved}`, margin + 3, y + 8.5);
-
-        const respText = doc.splitTextToSize(`Response & Outcome: ${c.documentedResponse} - ${c.reportedOutcome}`, contentWidth - 6);
-        doc.text(respText.slice(0, 2), margin + 3, y + 12.5);
-
-        doc.setFont('helvetica', 'italic');
-        doc.text(`Limitations: ${c.limitations}`, margin + 3, y + 17.5);
-        y += 23;
-      });
-    } else {
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(8);
-      doc.setTextColor(110, 110, 110);
-      doc.text('No sufficiently similar, well-supported historical incidents were found in this search.', margin, y);
-      y += 6;
-    }
-
-    // Recommended Action Plan
-    checkPageBreak(30);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(30, 50, 35);
-    doc.text('Evidence-Based Recommended Action Plan:', margin, y);
-    y += 5;
-
-    research.recommendedActions.forEach((act) => {
-      checkPageBreak(22);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(act.priority === 'High' ? 180 : 40, 50, 30);
-      const cStr = act.citationIds.length > 0 ? ` [${act.citationIds.join(', ')}]` : '';
-      doc.text(`[${act.priority.toUpperCase()} PRIORITY]  ${act.action}${cStr}`, margin, y);
-      y += 4;
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(70, 70, 70);
-      const whyLines = doc.splitTextToSize(`Rationale & Evidence: ${act.why} (${act.incidentEvidence})`, contentWidth);
-      doc.text(whyLines, margin, y);
-      y += whyLines.length * 3.5 + 1;
-
-      doc.text(`Assigned Role: ${act.suggestedRole}  |  Verification Step: ${act.verificationStep}`, margin, y);
-      y += 5;
-    });
-
-    // Research Sources Index
-    if (research.sources.length > 0) {
-      checkPageBreak(30);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(30, 50, 35);
-      doc.text('Verified Research Sources & Citation Index:', margin, y);
-      y += 4.5;
-
-      research.sources.forEach((s) => {
-        checkPageBreak(12);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(20, 60, 40);
-        doc.text(`[${s.id}] ${s.title} (${s.publisher} - ${s.sourceType.toUpperCase()})`, margin, y);
-        y += 3.5;
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7);
-        doc.setTextColor(0, 100, 180);
-        // Render clickable link in PDF
-        doc.textWithLink(s.url.slice(0, 85), margin, y, { url: s.url });
+        doc.setTextColor(40, 56, 48);
+        doc.text(
+          safe(`${ev.originalName} (${Math.round(ev.sizeBytes / 1024)} KB, ${ev.verificationState})`),
+          margin,
+          y
+        );
         y += 4.5;
-      });
+        if (resolveSignedEvidenceUrl && ev.mediaType.startsWith('image/')) {
+          try {
+            const signedUrl = await resolveSignedEvidenceUrl(ev.id);
+            if (signedUrl) {
+              const res = await fetch(signedUrl);
+              if (res.ok) {
+                const blob = await res.blob();
+                const b64 = await blobToBase64(blob);
+                ensureSpace(48);
+                doc.addImage(b64, blob.type.includes('png') ? 'PNG' : 'JPEG', margin, y, 64, 42);
+                y += 46;
+              }
+            }
+          } catch {
+            // Leave metadata entry intact if browser blocks image fetch
+          }
+        }
+      }
     }
+    if (incident.imageUrl) {
+      try {
+        const res = await fetch(incident.imageUrl);
+        if (res.ok) {
+          const blob = await res.blob();
+          const b64 = await blobToBase64(blob);
+          ensureSpace(48);
+          doc.addImage(b64, blob.type.includes('png') ? 'PNG' : 'JPEG', margin, y, 64, 42);
+          y += 46;
+        }
+      } catch {
+        useFont('italic');
+        doc.setFontSize(8.5);
+        doc.setTextColor(120, 70, 70);
+        doc.text(safe('Legacy image attachment could not be embedded automatically.'), margin, y);
+        y += 5;
+      }
+    }
+  }
+
+  // ---- SCREENING RESULT ----
+  drawSectionHeading('Screening Analysis');
+  if (analysis) {
+    const aLines = [
+      `Standard: ${analysis.standardRef.name} (${analysis.standardRef.clause})`,
+      `Limit: ${analysis.threshold.limit !== null ? `${analysis.threshold.limit} ${analysis.threshold.unit ?? ''}` : 'N/A'} | Observed: ${analysis.threshold.observed !== null ? `${analysis.threshold.observed} ${analysis.threshold.unit ?? ''}` : 'N/A'} | Status: ${analysis.threshold.comparisonStatus}`,
+      `Sub-index: ${analysis.currentAqi ?? 'N/A'} (${analysis.aqiBucket ?? 'Unavailable'}) | Data quality: ${analysis.dataQuality}`,
+      `Z-score: ${analysis.zScore !== null ? analysis.zScore.toFixed(2) : 'N/A'} | Unusual: ${analysis.isAnomaly ? 'Yes' : 'No'}`,
+      '',
+      ...doc.splitTextToSize(`Explanation: ${analysis.explanation}`, contentWidth - 8),
+      '',
+      ...doc.splitTextToSize(`Recommended next step: ${isResidentPdf ? 'An officer will review this screening with field checks.' : analysis.nextStep}`, contentWidth - 8),
+    ].map(safe);
+    drawMeasuredBox(aLines, [250, 252, 250], [206, 222, 212], 8.5, 4.5);
   } else {
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(8.5);
-    doc.setTextColor(110, 110, 110);
-    doc.text('Web research has not been performed for this incident record.', margin, y);
-    y += 7;
+    drawMeasuredBox([safe('No automated screening has been run on this case yet.')], [250, 250, 248], [225, 228, 225], 8.5, 4.5);
   }
 
-  // RECENT READINGS SUMMARY
+  // ---- HISTORICAL READINGS ----
   if (readings.length > 0) {
-    checkPageBreak(30);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(20, 60, 40);
-    doc.text('STATION HISTORICAL BASELINE (LAST 7 AVAILABLE READINGS)', margin, y);
+    drawSectionHeading('Station Historical Baseline (Recent Readings)');
+    const sample = readings.slice(-10);
+    const drawTableHeader = () => {
+      useFont('bold');
+      doc.setFontSize(8.5);
+      doc.setFillColor(235, 242, 238);
+      doc.rect(margin, y, contentWidth, 6.5, 'F');
+      doc.setTextColor(16, 60, 50);
+      doc.text('Date', margin + 2, y + 4.5);
+      doc.text('Pollutant', margin + 45, y + 4.5);
+      doc.text(safe('Value (µg/m³)'), margin + 88, y + 4.5);
+      doc.text('Sub-index band', margin + 132, y + 4.5);
+      y += 6.5;
+    };
+    drawTableHeader();
+    for (const r of sample) {
+      ensureSpace(6, drawTableHeader);
+      useFont('normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(35, 50, 44);
+      doc.text(safe(formatDateOnly(r.measuredAt)), margin + 2, y + 4.2);
+      doc.text(safe(r.pollutant), margin + 45, y + 4.2);
+      doc.text(String(r.value), margin + 88, y + 4.2);
+      doc.text(safe(r.aqiBucket || '—'), margin + 132, y + 4.2);
+      doc.setDrawColor(235, 240, 237);
+      doc.line(margin, y + 5.8, margin + contentWidth, y + 5.8);
+      y += 5.8;
+    }
     y += 4;
-
-    const sample = readings.slice(-7);
-    const colW = contentWidth / sample.length;
-
-    sample.forEach((r, idx) => {
-      const rx = margin + idx * colW;
-      doc.setFillColor(245, 247, 245);
-      doc.rect(rx, y, colW - 1, 14, 'F');
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(70, 70, 70);
-      doc.text(formatDateOnly(r.measuredAt), rx + 1, y + 4);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(20, 40, 25);
-      doc.text(`${r.value} µg/m³`, rx + 1, y + 9);
-      doc.setFontSize(7);
-      doc.text(r.aqiBucket || '', rx + 1, y + 12);
-    });
-    y += 18;
   }
 
-  // CASE TIMELINE & ACTIONS
-  checkPageBreak(40);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(20, 60, 40);
-  doc.text('COMPLETE AUDIT TIMELINE & CORRECTIVE ACTIONS', margin, y);
-  y += 5;
+  // ---- OFFICER-ONLY CORRECTIVE TASKS ----
+  if (visibleTasks.length > 0) {
+    drawSectionHeading('Corrective Tasks');
+    const tLines = visibleTasks.flatMap((t) =>
+      doc.splitTextToSize(
+        safe(`[${t.status.toUpperCase()}] ${t.title} — Owner: ${t.assigneeName || 'Unassigned'}${t.dueDate ? ` · Due ${t.dueDate}` : ''}`),
+        contentWidth - 8
+      )
+    );
+    drawMeasuredBox(tLines, [248, 250, 249], [216, 226, 220], 8.5, 4.5);
+  }
 
-  events.forEach((ev) => {
-    checkPageBreak(12);
-    doc.setFillColor(240, 244, 240);
-    doc.circle(margin + 2, y + 2, 1.5, 'FD');
+  // ---- TIMELINE TABLE (REPEATING HEADERS, INTERNAL NOTES REDACTED FOR RESIDENTS) ----
+  drawSectionHeading(isResidentPdf ? 'Case Progress Timeline' : 'Complete Audit Timeline');
+  if (visibleEvents.length === 0) {
+    drawMeasuredBox([safe('No timeline events recorded yet.')], [250, 250, 248], [225, 228, 225], 8.5, 4.5);
+  } else {
+    const drawTimelineHeader = () => {
+      useFont('bold');
+      doc.setFontSize(8.5);
+      doc.setFillColor(235, 242, 238);
+      doc.rect(margin, y, contentWidth, 6.5, 'F');
+      doc.setTextColor(16, 60, 50);
+      doc.text('Date (IST)', margin + 2, y + 4.5);
+      doc.text('Type', margin + 40, y + 4.5);
+      doc.text('Details', margin + 70, y + 4.5);
+      y += 6.5;
+    };
+    drawTimelineHeader();
+    for (const ev of visibleEvents) {
+      const detailRaw =
+        ev.text || (ev.fromStatus ? `Status changed: ${ev.fromStatus} -> ${ev.toStatus}` : 'Event recorded');
+      const wrapped = doc.splitTextToSize(safe(detailRaw), contentWidth - 72);
+      const rowH = Math.max(6.5, wrapped.length * 4 + 2.5);
+      ensureSpace(rowH, drawTimelineHeader);
+      useFont('normal');
+      doc.setFontSize(8);
+      doc.setTextColor(40, 55, 48);
+      doc.text(safe(formatDateTime(ev.createdAt)), margin + 2, y + 4.2);
+      doc.text(safe(ev.kind.replace('_', ' ')), margin + 40, y + 4.2);
+      wrapped.forEach((line: string, i: number) => {
+        doc.text(line, margin + 70, y + 4.2 + i * 4);
+      });
+      doc.setDrawColor(235, 240, 237);
+      doc.line(margin, y + rowH, margin + contentWidth, y + rowH);
+      y += rowH;
+    }
+    y += 4;
+  }
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(50, 50, 50);
-    doc.text(`[${ev.kind.toUpperCase()}]  ${formatDateTime(ev.createdAt)}`, margin + 6, y + 3);
+  // ---- OFFICER-ONLY RESEARCH SOURCES ----
+  if (visibleResearch) {
+    drawSectionHeading('Research Summary & Sources');
+    const rLines = [
+      ...doc.splitTextToSize(safe(visibleResearch.summary), contentWidth - 8),
+      '',
+      ...visibleResearch.sources.flatMap((s) =>
+        doc.splitTextToSize(safe(`[${s.id}] ${s.title} — ${s.url}`), contentWidth - 8)
+      ),
+    ];
+    drawMeasuredBox(rLines, [249, 251, 250], [216, 226, 220], 8.2, 4.3);
+  }
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(70, 70, 70);
-    const evText = doc.splitTextToSize(ev.text || (ev.fromStatus ? `Status transitioned: ${ev.fromStatus} -> ${ev.toStatus}` : 'Event recorded'), contentWidth - 8);
-    doc.text(evText, margin + 6, y + 7);
-    y += 7 + evText.length * 3.5;
-  });
-
-  // Mandatory Statutory Disclaimer
-  checkPageBreak(20);
-  y += 6;
-  doc.setDrawColor(220, 220, 220);
-  doc.line(margin, y, pageWidth - margin, y);
-  y += 4;
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7.5);
-  doc.setTextColor(130, 130, 130);
-  doc.text(
-    'LEGAL NOTICE: VayuDrishti provides AI-assisted screening and decision support, not an official court ruling or final regulatory decree. CPCB NAAQS data reference standard 2009. Baseline data reflects ambient monitoring (2015-2020).',
-    margin,
-    y,
-    { maxWidth: contentWidth }
+  // ---- DISCLAIMER ----
+  ensureSpace(18);
+  const discLines = doc.splitTextToSize(
+    safe(
+      'Disclaimer: Automated screening and comparisons in VayuDrishti support human officer review and are not official legal or regulatory decisions. Historical air-quality baseline data covers 2015-2020 and is not a live sensor stream.'
+    ),
+    contentWidth
   );
+  useFont('italic');
+  doc.setFontSize(8);
+  doc.setTextColor(90, 102, 95);
+  doc.text(discLines, margin, y);
+
+  // ---- STAMP WATERMARK + PAGE X OF Y ON EVERY PAGE ----
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    if (isDemo) {
+      doc.saveGraphicsState();
+      useFont('bold');
+      doc.setFontSize(54);
+      doc.setTextColor(215, 225, 220);
+      doc.text('SAMPLE', pageWidth / 2, pageHeight / 2, {
+        align: 'center',
+        angle: 38,
+      });
+      doc.restoreGraphicsState();
+    }
+    useFont('normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 112, 105);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 8, {
+      align: 'right',
+    });
+  }
 
   doc.save(`VayuDrishti-Case-${incident.id}.pdf`);
 }
@@ -413,4 +437,3 @@ function blobToBase64(blob: Blob): Promise<string> {
     reader.readAsDataURL(blob);
   });
 }
-

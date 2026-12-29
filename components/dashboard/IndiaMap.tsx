@@ -6,6 +6,49 @@ import { StationSummary } from '@/lib/types';
 import { NewsItem } from '@/app/api/news/route';
 import { getBand, AqiBucket } from '@/lib/aqi';
 import { safeHttpUrl } from '@/lib/safeUrl';
+import type { OfficerMapIncident } from '@/app/api/officer/map/route';
+
+function buildIncidentPopup(inc: OfficerMapIncident): HTMLElement {
+  const root = document.createElement('div');
+  root.style.cssText = 'font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.45; max-width: 220px; color: #103C32;';
+
+  const cat = document.createElement('div');
+  cat.style.cssText = 'font-size: 11px; font-weight: 700; color: #087C68; text-transform: capitalize; margin-bottom: 2px;';
+  cat.textContent = `${inc.category === 'waste' ? 'Waste & land' : inc.category} · ${inc.priority.label}`;
+  root.appendChild(cat);
+
+  const title = document.createElement('div');
+  title.style.cssText = 'font-weight: 700; color: #103C32; margin-bottom: 3px;';
+  title.textContent = inc.title;
+  root.appendChild(title);
+
+  const meta = document.createElement('div');
+  meta.style.cssText = 'font-size: 11px; color: #4A5F55; margin-bottom: 6px;';
+  meta.textContent = `${inc.locationName} · ${inc.status.replace('_', ' ')}`;
+  root.appendChild(meta);
+
+  const link = document.createElement('a');
+  link.href = `/cases/${encodeURIComponent(inc.id)}`;
+  link.style.cssText = 'display: inline-block; color: #087C68; font-weight: 600; text-decoration: underline; font-size: 12px;';
+  link.textContent = 'Open case record';
+  root.appendChild(link);
+
+  return root;
+}
+
+const PRIORITY_COLORS: Record<string, string> = {
+  urgent: '#dc2626',
+  needs_review: '#d97706',
+  standard: '#087c68',
+  resolved: '#64748b',
+};
+
+const CATEGORY_SYMBOL: Record<string, string> = {
+  air: 'A',
+  water: 'W',
+  waste: 'L',
+  noise: 'N',
+};
 
 function formatStationDate(iso: string | null | undefined): string {
   if (!iso) return 'Date unavailable';
@@ -128,6 +171,7 @@ interface IndiaMapProps {
   selectedStationId?: string | null;
   onSelectStation: (stationId: string) => void;
   newsItems?: NewsItem[];
+  incidents?: OfficerMapIncident[];
   className?: string;
   heightClassName?: string;
 }
@@ -137,6 +181,7 @@ export function IndiaMap({
   selectedStationId,
   onSelectStation,
   newsItems = [],
+  incidents = [],
   className = '',
   heightClassName = 'h-[400px] sm:h-[440px]',
 }: IndiaMapProps) {
@@ -145,6 +190,7 @@ export function IndiaMap({
   const tileLayerRef = useRef<any>(null);
   const markersLayerRef = useRef<any>(null);
   const newsLayerRef = useRef<any>(null);
+  const incidentsLayerRef = useRef<any>(null);
   const leafletRef = useRef<any>(null);
   const markerMapRef = useRef<Map<string, any>>(new Map());
   const onSelectRef = useRef(onSelectStation);
@@ -155,6 +201,8 @@ export function IndiaMap({
 
   const [showStations, setShowStations] = useState(true);
   const [showNews, setShowNews] = useState(true);
+  const [showIncidents, setShowIncidents] = useState(true);
+  const [incidentCatFilter, setIncidentCatFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [mapReady, setMapReady] = useState(false);
   const [tileError, setTileError] = useState(false);
@@ -217,6 +265,7 @@ export function IndiaMap({
       tileLayerRef.current = tileLayer;
       markersLayerRef.current = L.layerGroup().addTo(map);
       newsLayerRef.current = L.layerGroup().addTo(map);
+      incidentsLayerRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
       setMapReady(true);
 
@@ -250,6 +299,7 @@ export function IndiaMap({
       tileLayerRef.current = null;
       markersLayerRef.current = null;
       newsLayerRef.current = null;
+      incidentsLayerRef.current = null;
       hasFittedBoundsRef.current = false;
     };
   }, []);
@@ -390,6 +440,42 @@ export function IndiaMap({
     });
   }, [geolocatedNews, showNews, mapReady]);
 
+  // Update officer active incidents layer (priority-coloured, category-coded pins)
+  useEffect(() => {
+    const layer = incidentsLayerRef.current;
+    const L = leafletRef.current;
+    if (!layer || !L || !mapReady) return;
+
+    layer.clearLayers();
+    if (!showIncidents || incidents.length === 0) return;
+
+    const coordSeen = new Map<string, number>();
+    incidents
+      .filter((i) => incidentCatFilter === 'all' || i.category === incidentCatFilter)
+      .filter((i) => typeof i.lat === 'number' && typeof i.lng === 'number' && Number.isFinite(i.lat) && Number.isFinite(i.lng))
+      .forEach((inc) => {
+        const key = `${inc.lat!.toFixed(3)},${inc.lng!.toFixed(3)}`;
+        const n = coordSeen.get(key) ?? 0;
+        coordSeen.set(key, n + 1);
+        const angle = n * 2.2;
+        const lat = inc.lat! + (n > 0 ? Math.sin(angle) * 0.015 : 0);
+        const lng = inc.lng! + (n > 0 ? Math.cos(angle) * 0.015 : 0);
+        const color = PRIORITY_COLORS[inc.priority.tier] || '#087c68';
+        const sym = CATEGORY_SYMBOL[inc.category] || '•';
+
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:22px;height:22px;border-radius:6px;background:${color};color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.35);">${sym}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        });
+
+        const marker = L.marker([lat, lng], { icon });
+        marker.bindPopup(buildIncidentPopup(inc));
+        layer.addLayer(marker);
+      });
+  }, [incidents, showIncidents, incidentCatFilter, mapReady]);
+
   const handleRetryTiles = () => {
     setTileError(false);
     tileLayerRef.current?.redraw?.();
@@ -410,6 +496,31 @@ export function IndiaMap({
           />
           <span>Stations ({validStations.length})</span>
         </label>
+        {incidents.length > 0 && (
+          <>
+            <label className="flex items-center gap-1.5 cursor-pointer font-medium text-rose-800">
+              <input
+                type="checkbox"
+                checked={showIncidents}
+                onChange={(e) => setShowIncidents(e.target.checked)}
+                className="rounded accent-rose-700"
+              />
+              <span>Cases ({incidents.length})</span>
+            </label>
+            <select
+              aria-label="Filter case markers by category"
+              value={incidentCatFilter}
+              onChange={(e) => setIncidentCatFilter(e.target.value)}
+              className="rounded border border-[#DCE7DF] bg-white px-1.5 py-0.5 text-xs text-[#103C32]"
+            >
+              <option value="all">All types</option>
+              <option value="air">Air (A)</option>
+              <option value="water">Water (W)</option>
+              <option value="waste">Waste (L)</option>
+              <option value="noise">Noise (N)</option>
+            </select>
+          </>
+        )}
         {geolocatedNews.length > 0 && (
           <label className="flex items-center gap-1.5 cursor-pointer font-medium text-sky-800">
             <input

@@ -15,8 +15,8 @@ export async function GET(
   const sp = req.nextUrl.searchParams;
   const metricParam = sp.get('metric');
 
-  // Demo multi-domain readings (PM2.5, PM10, Turbidity, pH, Sound Level)
-  if (getDemoUserFromRequest(req) || id.startsWith('demo-stn-')) {
+  // Demo readings are strictly restricted to active demo sessions (no demo-stn-* bypass!)
+  if (getDemoUserFromRequest(req)) {
     const days = Math.min(90, Math.max(1, Number(sp.get('days') ?? 30)));
     if (metricParam) {
       return ok(demoGetMultiDomainReadings(id, metricParam, days));

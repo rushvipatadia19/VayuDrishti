@@ -1,16 +1,38 @@
 'use client';
-export default function ErrorPage({ error, reset }: { error: Error; reset: () => void }) {
+
+import React from 'react';
+import Link from 'next/link';
+
+export default function GlobalError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
   return (
-    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
-      <h2 className="text-xl font-semibold text-gray-800">Something went wrong.</h2>
-      <p className="text-sm text-gray-500">{error.message}</p>
-      <button
-        onClick={reset}
-        className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        Try again
-      </button>
+    <div className="min-h-[60vh] flex items-center justify-center px-6 py-16">
+      <div className="max-w-md w-full rounded-xl bg-white border border-[#DCE7DF] p-8 text-center space-y-4">
+        <h1 className="text-2xl font-semibold text-[#103C32]">Something went wrong</h1>
+        <p className="text-sm text-[#4A5F55]">
+          {error?.message || 'An unexpected error occurred while loading this page.'}
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => reset()}
+            className="px-5 py-2.5 rounded-full bg-[#103C32] text-white text-sm font-semibold hover:bg-[#0c2f27] transition"
+          >
+            Try again
+          </button>
+          <Link
+            href="/overview"
+            className="px-5 py-2.5 rounded-full border border-[#DCE7DF] text-[#103C32] text-sm font-medium hover:bg-[#F3F7F4] transition"
+          >
+            Go to overview
+          </Link>
+        </div>
+      </div>
     </div>
   );
 }
-
