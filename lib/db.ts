@@ -3,6 +3,7 @@ import type {
   Analysis,
   CaseEvent,
   CaseEvidence,
+  CaseMeasurement,
   CaseStatus,
   CorrectiveAction,
   CorrectiveActionStatus,
@@ -21,7 +22,7 @@ import type {
   StationSummary,
 } from '@/lib/types';
 import { pm25ToAqi } from '@/lib/aqi';
-import { assessIncidentPriority, compareByPriority } from '@/lib/priority';
+import { assessIncidentPriority, compareByPriority, getIstDateString } from '@/lib/priority';
 import { getAdminSupabase, getAnonServerSupabase } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
 
@@ -271,7 +272,15 @@ export async function getStation(id: string | null | undefined): Promise<Station
   return STATIC_STATION_CATALOG.find((s) => s.id === id) || null;
 }
 
+let stationsCache: { data: StationSummary[]; expiresAt: number } | null = null;
+let stationsViewUnavailable = false;
+const STATIONS_CACHE_TTL_MS = 60_000;
+
 export async function getStations(): Promise<StationSummary[]> {
+  if (stationsCache && stationsCache.expiresAt > Date.now()) {
+    return stationsCache.data;
+  }
+
   const db = getDbClient();
   if (!db) {
     throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
@@ -290,24 +299,32 @@ export async function getStations(): Promise<StationSummary[]> {
 
   // 1) Try batched station_latest_readings view (1 single query!)
   const latestMap = new Map<string, { pm25: number | null; pm25At: string | null; pm10: number | null; pm10At: string | null }>();
+  let populatedFromView = false;
 
-  const { data: viewRows, error: viewErr } = await db
-    .from('station_latest_readings')
-    .select('station_id, pollutant, value, measured_at');
+  if (!stationsViewUnavailable) {
+    const { data: viewRows, error: viewErr } = await db
+      .from('station_latest_readings')
+      .select('station_id, pollutant, value, measured_at');
 
-  if (!viewErr && viewRows) {
-    for (const row of viewRows as { station_id: string; pollutant: string; value: number; measured_at: string }[]) {
-      const entry = latestMap.get(row.station_id) ?? { pm25: null, pm25At: null, pm10: null, pm10At: null };
-      if (row.pollutant === 'PM2.5') {
-        entry.pm25 = row.value;
-        entry.pm25At = row.measured_at;
-      } else if (row.pollutant === 'PM10') {
-        entry.pm10 = row.value;
-        entry.pm10At = row.measured_at;
+    if (!viewErr && viewRows) {
+      populatedFromView = true;
+      for (const row of viewRows as { station_id: string; pollutant: string; value: number; measured_at: string }[]) {
+        const entry = latestMap.get(row.station_id) ?? { pm25: null, pm25At: null, pm10: null, pm10At: null };
+        if (row.pollutant === 'PM2.5') {
+          entry.pm25 = row.value;
+          entry.pm25At = row.measured_at;
+        } else if (row.pollutant === 'PM10') {
+          entry.pm10 = row.value;
+          entry.pm10At = row.measured_at;
+        }
+        latestMap.set(row.station_id, entry);
       }
-      latestMap.set(row.station_id, entry);
+    } else if (viewErr && (viewErr.code === '42P01' || viewErr.code === 'PGRST205')) {
+      stationsViewUnavailable = true;
     }
-  } else {
+  }
+
+  if (!populatedFromView) {
     // 2) Fallback before view migration: single batched descending scan on readings (still 1 query vs 2*N!)
     const { data: recentRows, error: readErr } = await db
       .from('readings')
@@ -334,7 +351,7 @@ export async function getStations(): Promise<StationSummary[]> {
     }
   }
 
-  return stations.map((stn) => {
+  const summaries = stations.map((stn) => {
     const entry = latestMap.get(stn.id);
     const latestPm25 = entry?.pm25 ?? null;
     const latestPm10 = entry?.pm10 ?? null;
@@ -360,6 +377,9 @@ export async function getStations(): Promise<StationSummary[]> {
       source: 'Historical baseline (2015–2020)',
     };
   });
+
+  stationsCache = { data: summaries, expiresAt: Date.now() + STATIONS_CACHE_TTL_MS };
+  return summaries;
 }
 
 export async function getReadings(
@@ -525,6 +545,7 @@ export async function listOfficerQueue(params: {
   tab: 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
   category: 'all' | IncidentCategory;
   assigned: 'all' | 'me' | 'unassigned';
+  stationId?: string;
   sort: 'priority' | 'newest';
   q: string;
   page: number;
@@ -550,7 +571,7 @@ export async function listOfficerQueue(params: {
     tasksByInc.set(t.incidentId, arr);
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getIstDateString();
 
   const enriched = incidents.map((inc) => {
     const incTasks = tasksByInc.get(inc.id) ?? [];
@@ -590,6 +611,7 @@ export async function listOfficerQueue(params: {
     if (params.category !== 'all' && inc.category !== params.category) return false;
     if (params.assigned === 'me' && inc.assignedOfficerId !== params.viewerId) return false;
     if (params.assigned === 'unassigned' && inc.assignedOfficerId) return false;
+    if (params.stationId && inc.stationId !== params.stationId) return false;
 
     if (needle) {
       const hay = [
@@ -625,6 +647,23 @@ export async function listOfficerQueue(params: {
     pageSize: params.pageSize,
     tasksSchemaReady: allTasksRes.schemaReady,
   };
+}
+
+export async function listCaseMeasurements(incidentId: string): Promise<CaseMeasurement[]> {
+  const db = getDbClient();
+  if (!db) return [];
+  const { data, error } = await db
+    .from('case_measurements')
+    .select('id, incident_id, metric, value, unit, observed_at, source, averaging_period, context, verification_state, created_at')
+    .eq('incident_id', incidentId)
+    .order('created_at', { ascending: false });
+  if (error || !data) {
+    if (error && !isTableMissingError(error)) {
+      logger.warn('Failed to load case measurements', { code: error.code });
+    }
+    return [];
+  }
+  return (data as Record<string, unknown>[]).map((r) => toCamel<CaseMeasurement>(r));
 }
 
 export async function getIncident(id: string): Promise<{

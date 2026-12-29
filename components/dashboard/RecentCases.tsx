@@ -76,7 +76,7 @@ export function RecentCases() {
           return (
             <Link
               key={inc.id}
-              href={`/cases/${inc.id}`}
+              href={`/cases/${encodeURIComponent(inc.id)}`}
               className="group block transition focus-visible:outline-none"
             >
               <Card className="h-full flex flex-col justify-between p-5 hover:border-gray-400 hover:shadow-md transition">

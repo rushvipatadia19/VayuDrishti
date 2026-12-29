@@ -7,6 +7,7 @@ import {
   getLatestResearch,
   getReadings,
   listCaseEvidence,
+  listCaseMeasurements,
   listCorrectiveActions,
   toPublicTrackSummary,
   updateIncidentFields,
@@ -50,6 +51,7 @@ export async function GET(
       analysis: demoRes.analysis,
       research: null,
       readings,
+      measurements: demoRes.measurements ?? [],
       tasks: isStaff ? demoRes.tasks : [],
       tasksSchemaReady: true,
       evidence: [],
@@ -73,13 +75,14 @@ export async function GET(
       });
     }
 
-    const [readings, research, tasksRes, evidenceRes] = await Promise.all([
+    const [readings, research, tasksRes, evidenceRes, measurements] = await Promise.all([
       result.incident.category === 'air' && result.incident.stationId && result.incident.pollutant
         ? getReadings(result.incident.stationId, result.incident.pollutant, 30)
         : Promise.resolve([]),
       isStaff ? getLatestResearch(id) : Promise.resolve(null),
       isStaff ? listCorrectiveActions(id) : Promise.resolve({ tasks: [], schemaReady: true }),
       listCaseEvidence(id),
+      listCaseMeasurements(id),
     ]);
 
     return ok({
@@ -89,6 +92,7 @@ export async function GET(
       analysis: result.analysis,
       research,
       readings,
+      measurements,
       tasks: isStaff ? tasksRes.tasks : [],
       tasksSchemaReady: isStaff ? tasksRes.schemaReady : true,
       evidence: evidenceRes.items,

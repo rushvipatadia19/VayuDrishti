@@ -32,22 +32,46 @@ export function OfficerQueueView() {
   const searchParams = useSearchParams();
   const { isDemoSession } = useAuth();
 
-  const [tab, setTab] = useState<TabKey>((searchParams.get('tab') as TabKey) || 'all');
-  const [category, setCategory] = useState<'all' | IncidentCategory>(
-    (searchParams.get('category') as 'all' | IncidentCategory) || 'all'
-  );
-  const [assigned, setAssigned] = useState<'all' | 'me' | 'unassigned'>(
-    (searchParams.get('assigned') as 'all' | 'me' | 'unassigned') || 'all'
-  );
-  const [sort, setSort] = useState<'priority' | 'newest'>(
-    (searchParams.get('sort') as 'priority' | 'newest') || 'priority'
-  );
-  const [query, setQuery] = useState(searchParams.get('q') || '');
-  const [page, setPage] = useState(Number(searchParams.get('page') || 1));
+  const urlTab = (searchParams.get('tab') as TabKey) || 'all';
+  const urlCategory = (searchParams.get('category') as 'all' | IncidentCategory) || 'all';
+  const urlAssigned = (searchParams.get('assigned') as 'all' | 'me' | 'unassigned') || 'all';
+  const urlStationId = searchParams.get('stationId') || '';
+  const urlSort = (searchParams.get('sort') as 'priority' | 'newest') || 'priority';
+  const urlQuery = searchParams.get('q') || '';
+  const urlPage = Math.max(1, Number(searchParams.get('page') || 1) || 1);
+
+  const [tab, setTab] = useState<TabKey>(urlTab);
+  const [category, setCategory] = useState<'all' | IncidentCategory>(urlCategory);
+  const [assigned, setAssigned] = useState<'all' | 'me' | 'unassigned'>(urlAssigned);
+  const [stationId, setStationId] = useState<string>(urlStationId);
+  const [sort, setSort] = useState<'priority' | 'newest'>(urlSort);
+  const [query, setQuery] = useState(urlQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
+  const [page, setPage] = useState(urlPage);
 
   const [data, setData] = useState<QueuePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync state when URL changes externally (e.g. Sidebar links, Back/Forward)
+  useEffect(() => {
+    setTab(urlTab);
+    setCategory(urlCategory);
+    setAssigned(urlAssigned);
+    setStationId(urlStationId);
+    setSort(urlSort);
+    setQuery(urlQuery);
+    setDebouncedQuery(urlQuery);
+    setPage(urlPage);
+  }, [urlTab, urlCategory, urlAssigned, urlStationId, urlSort, urlQuery, urlPage]);
+
+  // Debounce free-text search
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
 
   // Sync filters into URL so back navigation restores the queue cleanly
   useEffect(() => {
@@ -55,14 +79,18 @@ export function OfficerQueueView() {
     if (tab !== 'all') sp.set('tab', tab);
     if (category !== 'all') sp.set('category', category);
     if (assigned !== 'all') sp.set('assigned', assigned);
+    if (stationId) sp.set('stationId', stationId);
     if (sort !== 'priority') sp.set('sort', sort);
-    if (query.trim()) sp.set('q', query.trim());
+    if (debouncedQuery.trim()) sp.set('q', debouncedQuery.trim());
     if (page > 1) sp.set('page', String(page));
     const qs = sp.toString();
-    router.replace(qs ? `/cases?${qs}` : '/cases', { scroll: false });
-  }, [tab, category, assigned, sort, query, page, router]);
+    const nextUrl = qs ? `/cases?${qs}` : '/cases';
+    if (nextUrl !== (searchParams.toString() ? `/cases?${searchParams.toString()}` : '/cases')) {
+      router.replace(nextUrl, { scroll: false });
+    }
+  }, [tab, category, assigned, stationId, sort, debouncedQuery, page, router, searchParams]);
 
-  const fetchQueue = () => {
+  const fetchQueue = (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     const sp = new URLSearchParams({
@@ -70,26 +98,33 @@ export function OfficerQueueView() {
       category,
       assigned,
       sort,
-      q: query.trim(),
+      q: debouncedQuery.trim(),
       page: String(page),
       pageSize: '20',
     });
-    api<QueuePayload>(`/api/officer/incidents?${sp.toString()}`)
+    if (stationId) sp.set('stationId', stationId);
+    api<QueuePayload>(`/api/officer/incidents?${sp.toString()}`, { signal })
       .then((res) => setData(res))
-      .catch((err) => setError((err as Error).message || 'Could not load case queue.'))
+      .catch((err) => {
+        if ((err as Error).name !== 'AbortError') {
+          setError((err as Error).message || 'Could not load case queue.');
+        }
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    fetchQueue();
+    const ctrl = new AbortController();
+    fetchQueue(ctrl.signal);
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, category, assigned, sort, query, page, isDemoSession]);
+  }, [tab, category, assigned, stationId, sort, debouncedQuery, page, isDemoSession]);
 
   const tabs: { key: TabKey; label: string; count?: number }[] = [
     { key: 'all', label: 'All', count: data?.counts.all },
     { key: 'active', label: 'Active', count: data?.counts.active },
     { key: 'needs_action', label: 'Needs action', count: data?.counts.needsAction },
-    { key: 'overdue', label: 'Overdue', count: data?.counts.overdue },
+    { key: 'overdue', label: 'Cases with overdue tasks', count: data?.counts.overdue },
     { key: 'monitoring', label: 'Monitoring', count: data?.counts.monitoring },
     { key: 'closed', label: 'Closed', count: data?.counts.closed },
   ];
@@ -98,8 +133,10 @@ export function OfficerQueueView() {
     setTab('all');
     setCategory('all');
     setAssigned('all');
+    setStationId('');
     setSort('priority');
     setQuery('');
+    setDebouncedQuery('');
     setPage(1);
   };
 
@@ -110,7 +147,7 @@ export function OfficerQueueView() {
           <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Officer Operations
           </div>
-          <h1 className="text-3xl font-serif text-[#103C32] mt-0.5">Case Queue</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Case Queue</h1>
           <p className="text-sm text-[#5B7066]">
             Filter, assign, investigate, and resolve air, waste, noise, and water complaints from one verified record.
           </p>
@@ -123,7 +160,7 @@ export function OfficerQueueView() {
         </Link>
       </div>
 
-      <section className="rounded-[22px] bg-white border border-[#DCE7DF] shadow-xs overflow-hidden">
+      <section className="rounded-xl bg-white border border-[#DCE7DF] shadow-xs overflow-hidden">
         {/* Tabs */}
         <div role="tablist" aria-label="Filter cases by stage" className="flex flex-wrap gap-1 px-4 pt-3 border-b border-[#E9EFEA]">
           {tabs.map((t) => {
@@ -141,7 +178,7 @@ export function OfficerQueueView() {
                 className={`px-3.5 py-2.5 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
                   active
                     ? 'border-[#103C32] text-[#103C32]'
-                    : 'border-transparent text-[#6B8076] hover:text-[#103C32]'
+                    : 'border-transparent text-[#4A5F55] hover:text-[#103C32]'
                 }`}
               >
                 <span>{t.label}</span>
@@ -197,6 +234,22 @@ export function OfficerQueueView() {
               <option value="me">Assigned to me</option>
               <option value="unassigned">Unassigned</option>
             </select>
+            {stationId && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EAF6F0] border border-[#C8DDD0] text-xs font-medium text-[#103C32]">
+                <span>Station: {stationId}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStationId('');
+                    setPage(1);
+                  }}
+                  aria-label="Clear station filter"
+                  className="font-bold hover:text-rose-700"
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <select
               aria-label="Sort queue"
               value={sort}
@@ -268,7 +321,7 @@ export function OfficerQueueView() {
                           {inc.pollutant}: {inc.reportedValue !== null ? `${inc.reportedValue} µg/m³` : 'unmetered'}
                         </span>
                       )}
-                      <span className="text-[#7A8F86] font-mono">{inc.id.slice(0, 8)}</span>
+                      <span className="text-[#4A5F55] font-mono">{inc.id.slice(0, 8)}</span>
                     </div>
                     <div className="text-sm font-semibold text-[#103C32]">{inc.title}</div>
                     <div className="text-xs text-[#5B7066]">
@@ -277,13 +330,13 @@ export function OfficerQueueView() {
                         <> · {inc.openTasksCount} open task{inc.openTasksCount === 1 ? '' : 's'}</>
                       )}
                     </div>
-                    <div className="text-[11px] text-[#6B8076]">{inc.priority.reasons.join(' · ')}</div>
+                    <div className="text-[11px] text-[#4A5F55]">{inc.priority.reasons.join(' · ')}</div>
                   </div>
                   <div className="flex md:flex-col items-center md:items-end justify-between shrink-0 gap-1 text-xs">
                     <span className="px-2.5 py-0.5 rounded-full bg-[#E9EFEA] text-[#103C32] font-medium capitalize">
                       {inc.status.replace('_', ' ')}
                     </span>
-                    <span className="text-[11px] text-[#6B8076] tabular-nums">
+                    <span className="text-[11px] text-[#4A5F55] tabular-nums">
                       {formatDateOnly(inc.createdAt)}
                     </span>
                   </div>

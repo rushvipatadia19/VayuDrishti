@@ -6,6 +6,7 @@ import type {
   Analysis,
   CaseEvent,
   CaseEvidence,
+  CaseMeasurement,
   CorrectiveAction,
   Incident,
   IncidentResearch,
@@ -33,6 +34,7 @@ interface CaseViewProps {
   initialAnalysis: Analysis | null;
   initialResearch?: IncidentResearch | null;
   readings: Reading[];
+  measurements?: CaseMeasurement[];
   initialTasks?: CorrectiveAction[];
   tasksSchemaReady?: boolean;
   initialEvidence?: CaseEvidence[];
@@ -47,6 +49,7 @@ export function CaseView({
   initialAnalysis,
   initialResearch = null,
   readings: initialReadings,
+  measurements = [],
   initialTasks = [],
   tasksSchemaReady = true,
   initialEvidence = [],
@@ -248,7 +251,7 @@ export function CaseView({
           <Link href="/cases" className="text-[11px] font-semibold text-[#087C68] hover:underline">
             ← {isOfficer ? 'Back to case queue' : 'Back to my reports'}
           </Link>
-          <div className="text-[11px] text-[#6B8076] font-mono mt-0.5 truncate">
+          <div className="text-[11px] text-[#4A5F55] font-mono mt-0.5 truncate">
             CASE {incident.id} · {incident.category.toUpperCase()}
           </div>
         </div>
@@ -291,8 +294,32 @@ export function CaseView({
                 Awaiting field verification
               </h2>
               <p className="text-xs text-[#5B7066] mt-1">
-                PM2.5/PM10 charts and thresholds do not apply to {incident.category} complaints. Assign a field officer to verify site conditions and attach evidence.
+                PM2.5/PM10 charts and thresholds do not apply to {incident.category === 'waste' ? 'waste & land' : incident.category} complaints. Assign a field officer to verify site conditions and attach evidence.
               </p>
+              {measurements.length > 0 && (
+                <div className="mt-4 pt-3 border-t border-[#E6EEE8] space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#103C32]">
+                    Recorded Field Measurements
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {measurements.map((m) => (
+                      <div key={m.id} className="rounded-xl bg-[#F7FAF8] border border-[#E3EBE5] p-3 text-xs">
+                        <div className="font-semibold text-[#103C32]">
+                          {m.metric}: <span className="tabular-nums">{m.value} {m.unit}</span>
+                        </div>
+                        <div className="text-[11px] text-[#5B7066] mt-0.5">
+                          {m.source || 'Reporter-entered'} · {m.verificationState.replace('_', ' ')}
+                        </div>
+                        {m.observedAt && (
+                          <div className="text-[10px] text-[#4A5F55] mt-0.5">
+                            Observed {new Date(m.observedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </Card>
           )}
 
@@ -319,7 +346,7 @@ export function CaseView({
                     <div key={ev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
                         <div className="font-semibold text-[#103C32] truncate">{ev.originalName}</div>
-                        <div className="text-[11px] text-[#6B8076]">
+                        <div className="text-[11px] text-[#4A5F55]">
                           {(ev.sizeBytes / 1024).toFixed(0)} KB · {ev.verificationState}
                         </div>
                       </div>
@@ -346,15 +373,16 @@ export function CaseView({
               limit={analysis?.threshold?.limit ?? (incident.pollutant === 'PM10' ? 100 : 60)}
               loading={false}
               error={null}
-              onRetry={() => {}}
+              onRetry={refreshCaseFromServer}
             />
           )}
 
-          {/* Explainable Screening Analysis */}
+          {/* Explainable Screening Analysis (read-only for residents) */}
           <AnalysisPanel
             analysis={analysis}
             onAnalyze={handleAnalyze}
             analyzing={analyzing}
+            readOnly={!isOfficer}
           />
 
           {/* Corrective Task Checklist (Officer only, separate from CaseStatus) */}
@@ -419,7 +447,7 @@ export function CaseView({
                   )}
 
                   {tasks.length === 0 ? (
-                    <p className="text-xs text-[#6B8076]">No corrective tasks recorded yet.</p>
+                    <p className="text-xs text-[#4A5F55]">No corrective tasks recorded yet.</p>
                   ) : (
                     <ul className="divide-y divide-[#EEF3EF]">
                       {tasks.map((t) => {
@@ -434,10 +462,10 @@ export function CaseView({
                               className="w-4 h-4 accent-[#103C32]"
                             />
                             <div className="flex-1 min-w-0">
-                              <div className={done ? 'line-through text-[#6B8076]' : 'font-medium text-[#103C32]'}>
+                              <div className={done ? 'line-through text-[#4A5F55]' : 'font-medium text-[#103C32]'}>
                                 {t.title}
                               </div>
-                              <div className="text-[11px] text-[#6B8076]">
+                              <div className="text-[11px] text-[#4A5F55]">
                                 {t.assigneeName || 'Unassigned'}
                                 {t.dueDate ? ` · Due ${t.dueDate}` : ''}
                               </div>
@@ -485,11 +513,11 @@ export function CaseView({
         {/* Secondary Sidebar Column */}
         <aside className="space-y-4 w-full">
           {/* What to do now */}
-          <div className="rounded-[22px] bg-[#103C32] text-white p-5 space-y-2.5">
+          <div className="rounded-xl bg-[#103C32] text-white p-5 space-y-2.5">
             <div className="text-[11px] uppercase tracking-wider text-[#B0EFD1] font-semibold">
               Human-in-the-loop guidance
             </div>
-            <h2 className="text-lg font-serif font-normal">What to do now</h2>
+            <h2 className="text-base font-semibold text-white">What to do now</h2>
             <p className="text-xs text-[#DCEBE4] leading-relaxed">
               {analysis?.nextStep ||
                 (incident.status === 'open'
@@ -554,7 +582,7 @@ export function CaseView({
               </div>
               <h2 className="text-base font-semibold text-[#103C32]">{primaryStd.name}</h2>
               <p className="text-xs text-[#5B7066]">{primaryStd.thresholdText}</p>
-              <div className="text-[11px] text-[#6B8076]">{primaryStd.version}</div>
+              <div className="text-[11px] text-[#4A5F55]">{primaryStd.version}</div>
               <div className="flex flex-col gap-2 pt-1">
                 <a
                   href={primaryStd.sourceUrl}

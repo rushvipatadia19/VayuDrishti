@@ -7,6 +7,7 @@ import {
   ActionPlanRecommendation,
   SourceType,
 } from '@/lib/types';
+import { logger } from '@/lib/logger';
 
 interface TavilyResultItem {
   title?: string;
@@ -85,10 +86,17 @@ function classifyDomain(urlStr: string): { sourceType: SourceType; publisher: st
   }
 }
 
+interface TavilyQueryOutcome {
+  results: TavilyResultItem[];
+  failed: boolean;
+  status?: number;
+  error?: string;
+}
+
 /**
  * Execute a single bounded search query against the Tavily API
  */
-async function runTavilySearch(apiKey: string, query: string): Promise<TavilyResultItem[]> {
+async function runTavilySearch(apiKey: string, query: string): Promise<TavilyQueryOutcome> {
   try {
     const res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
@@ -108,13 +116,24 @@ async function runTavilySearch(apiKey: string, query: string): Promise<TavilyRes
     });
 
     if (!res.ok) {
-      return [];
+      const errText = (await res.text().catch(() => '')).slice(0, 240);
+      logger.warn('Tavily search request failed', {
+        provider: 'tavily',
+        status: res.status,
+        body: errText,
+      });
+      if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
+        return { results: [], failed: true, status: res.status, error: `HTTP ${res.status}` };
+      }
+      return { results: [], failed: true, status: res.status, error: `HTTP ${res.status}` };
     }
 
     const json: TavilyResponse = await res.json();
-    return json.results || [];
-  } catch {
-    return [];
+    return { results: json.results || [], failed: false, status: res.status };
+  } catch (err) {
+    const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    logger.warn('Tavily search request error', { provider: 'tavily', error: msg });
+    return { results: [], failed: true, error: msg };
   }
 }
 
@@ -190,16 +209,29 @@ export async function performIncidentResearch(
   const queries = buildSearchQueries(incident, analysis);
 
   // 2. Fetch from Tavily in parallel
-  const searchResultsArrays = await Promise.all(
+  const searchOutcomes = await Promise.all(
     queries.map((q) => runTavilySearch(tavilyApiKey, q))
   );
+
+  // Do not hide total provider failure behind an empty cached result
+  if (searchOutcomes.length > 0 && searchOutcomes.every((o) => o.failed)) {
+    const statuses = Array.from(
+      new Set(searchOutcomes.map((o) => o.status).filter((s): s is number => typeof s === 'number'))
+    );
+    const detail = statuses.length > 0 ? `HTTP ${statuses.join('/')}` : 'network error or timeout';
+    const err = new Error(
+      `The search provider rejected or failed every research query (${detail}). Please verify TAVILY_API_KEY and quota.`
+    );
+    err.name = 'TAVILY_REJECTED';
+    throw err;
+  }
 
   // 3. Deduplicate and normalize sources
   const seenUrls = new Set<string>();
   const rawSources: TavilyResultItem[] = [];
 
-  for (const arr of searchResultsArrays) {
-    for (const item of arr) {
+  for (const outcome of searchOutcomes) {
+    for (const item of outcome.results) {
       if (item.url && !seenUrls.has(item.url)) {
         seenUrls.add(item.url);
         rawSources.push(item);
@@ -353,11 +385,17 @@ RULES:
     });
 
     if (!res.ok) {
+      const errText = (await res.text().catch(() => '')).slice(0, 240);
+      logger.warn('Research synthesis provider request failed', {
+        provider: 'openrouter',
+        status: res.status,
+        body: errText,
+      });
       const fallback = buildFallbackSynthesis(incident, validSources, limitations);
       return {
         ...fallback,
         sources: validSources,
-        limitations: [...limitations, 'LLM synthesis timed out; grounded fallback used.'],
+        limitations: [...limitations, 'LLM synthesis unavailable; grounded fallback used.'],
       };
     }
 
@@ -411,7 +449,11 @@ RULES:
       sources: validSources,
       limitations: combinedLimitations,
     };
-  } catch {
+  } catch (err) {
+    logger.warn('Research synthesis provider request error', {
+      provider: 'openrouter',
+      error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+    });
     const fallback = buildFallbackSynthesis(incident, validSources, limitations);
     return {
       ...fallback,

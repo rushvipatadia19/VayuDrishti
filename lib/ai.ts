@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import precached from '@/data/ai-cache.json';
+import { logger } from '@/lib/logger';
 
 const ExplainResultSchema = z.object({
   explanation: z.string().min(1).max(4000),
@@ -123,9 +124,16 @@ export async function explain(
           memory.set(key, typedParsed);
           return { result: typedParsed, cacheHit: false, fallback: false };
         }
+        logger.warn('Explain provider returned invalid JSON schema', { provider: 'openrouter', status: res.status });
+      } else {
+        const errText = (await res.text().catch(() => '')).slice(0, 240);
+        logger.warn('Explain provider request failed', { provider: 'openrouter', status: res.status, body: errText });
       }
-    } catch {
-      // Ignore error and fall through to fallback/legacy
+    } catch (err) {
+      logger.warn('Explain provider request error', {
+        provider: 'openrouter',
+        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
     }
   }
 
@@ -158,9 +166,16 @@ export async function explain(
           memory.set(key, typedParsed);
           return { result: typedParsed, cacheHit: false, fallback: false };
         }
+        logger.warn('Explain provider returned invalid JSON schema', { provider: 'huggingface', status: res.status });
+      } else {
+        const errText = (await res.text().catch(() => '')).slice(0, 240);
+        logger.warn('Explain provider request failed', { provider: 'huggingface', status: res.status, body: errText });
       }
-    } catch {
-      // fall through to deterministic fallback
+    } catch (err) {
+      logger.warn('Explain provider request error', {
+        provider: 'huggingface',
+        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
     }
   }
 

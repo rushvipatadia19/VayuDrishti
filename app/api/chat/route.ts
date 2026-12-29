@@ -2,6 +2,9 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { ok, fail } from '@/lib/response';
 import { getDemoOrAuthUser } from '@/lib/auth';
+import { logger } from '@/lib/logger';
+
+export const maxDuration = 60;
 
 // In-memory per-instance rate limiter (not distributed across serverless instances)
 const CHAT_RATE_LIMIT = 20;
@@ -118,7 +121,7 @@ export async function POST(req: NextRequest) {
           max_tokens: 600,
           temperature: 0.3,
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(25000),
       });
 
       if (response.ok) {
@@ -131,19 +134,26 @@ export async function POST(req: NextRequest) {
           }
           return ok({ message: reply, fallback: false });
         }
+        logger.warn('Chat provider returned empty content', { provider: 'openrouter', status: response.status });
+      } else {
+        const errText = (await response.text().catch(() => '')).slice(0, 240);
+        logger.warn('Chat provider request failed', { provider: 'openrouter', status: response.status, body: errText });
       }
-    } catch {
-      // Model error or timeout - fall through to fallback
+    } catch (err) {
+      logger.warn('Chat provider request error', {
+        provider: 'openrouter',
+        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
     }
   }
 
-  // 2. Legacy HF fallback (if HF_TOKEN is configured and OpenRouter was not)
+  // 2. HF fallback (tried when OpenRouter is unconfigured or fails)
   const hfToken = process.env.HF_TOKEN;
   const hfModel = process.env.HF_MODEL || 'openai/gpt-oss-120b';
 
-  if (hfToken && !openRouterKey) {
+  if (hfToken) {
     try {
-      const response = await fetch(`https://router.huggingface.co/hf-inference/v1/chat/completions`, {
+      const response = await fetch('https://router.huggingface.co/v1/chat/completions', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${hfToken}`,
@@ -158,7 +168,7 @@ export async function POST(req: NextRequest) {
           max_tokens: 350,
           temperature: 0.3,
         }),
-        signal: AbortSignal.timeout(9000),
+        signal: AbortSignal.timeout(25000),
       });
 
       if (response.ok) {
@@ -167,9 +177,16 @@ export async function POST(req: NextRequest) {
         if (reply) {
           return ok({ message: reply, fallback: false });
         }
+        logger.warn('Chat provider returned empty content', { provider: 'huggingface', status: response.status });
+      } else {
+        const errText = (await response.text().catch(() => '')).slice(0, 240);
+        logger.warn('Chat provider request failed', { provider: 'huggingface', status: response.status, body: errText });
       }
-    } catch {
-      // Fall through to rule-based engine
+    } catch (err) {
+      logger.warn('Chat provider request error', {
+        provider: 'huggingface',
+        error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      });
     }
   }
 

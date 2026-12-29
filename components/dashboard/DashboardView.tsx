@@ -1,21 +1,25 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { Incident, PublicIncidentSummary, Reading, StationSummary } from '@/lib/types';
 import type { NewsItem } from '@/app/api/news/route';
 import { useAuth } from '@/lib/AuthContext';
+import { useAssistant } from '@/components/ui/SiteShell';
 import { api } from '@/lib/api';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
+import { safeHttpUrl } from '@/lib/safeUrl';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { ErrorBanner } from '@/components/ui/ErrorBanner';
+import { StationPanel } from './StationPanel';
 
-// Lazy-load the heavy Leaflet map only when the user opens it
 const IndiaMap = dynamic(
   () => import('./IndiaMap').then((mod) => ({ default: mod.IndiaMap })),
   {
     ssr: false,
-    loading: () => <Skeleton className="h-[360px] w-full rounded-2xl" />,
+    loading: () => <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-2xl" />,
   }
 );
 
@@ -32,134 +36,73 @@ function getStatusPill(status: string): { label: string; cls: string } {
   }
 }
 
-function MiniBars({ values, color }: { values: number[]; color: string }) {
-  const safe = values.length > 0 ? values.slice(-8) : [18, 28, 34, 42, 30, 38, 26, 32];
-  const max = Math.max(...safe, 1);
-  return (
-    <div className="flex items-end gap-[3px] h-10" aria-hidden="true">
-      {safe.map((v, i) => (
-        <span
-          key={i}
-          className="w-[5px] rounded-full transition-all"
-          style={{
-            height: `${Math.max(18, Math.round((v / max) * 100))}%`,
-            backgroundColor: color,
-            opacity: i >= safe.length - 3 ? 1 : 0.45,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 function TrendChart({
-  pm25,
-  pm10,
+  readings,
+  pollutant,
 }: {
-  pm25: Reading[];
-  pm10: Reading[];
+  readings: Reading[];
+  pollutant: 'PM2.5' | 'PM10';
 }) {
-  if (pm25.length === 0 && pm10.length === 0) {
+  if (readings.length === 0) {
     return (
-      <div className="h-[200px] flex items-center justify-center text-sm text-[#5B7066] bg-[#F6F8F5] rounded-2xl border border-[#E4ECE6]">
-        No readings available for the selected window.
+      <div className="h-[190px] flex items-center justify-center text-xs text-[#5B7066] bg-[#F6F8F5] rounded-2xl border border-[#E4ECE6]">
+        No {pollutant} readings available for the selected station and window.
       </div>
     );
   }
 
-  const allDates = Array.from(
-    new Set([...pm25, ...pm10].map((r) => r.measuredAt.slice(0, 10)))
-  ).sort();
-
-  const pm25Map = new Map(pm25.map((r) => [r.measuredAt.slice(0, 10), r.value]));
-  const pm10Map = new Map(pm10.map((r) => [r.measuredAt.slice(0, 10), r.value]));
-
-  const maxVal = Math.max(
-    120,
-    ...pm25.map((r) => r.value),
-    ...pm10.map((r) => r.value)
-  );
-  const yMax = Math.ceil(maxVal / 30) * 30;
+  const sorted = [...readings].sort((a, b) => Date.parse(a.measuredAt) - Date.parse(b.measuredAt));
+  const limit = pollutant === 'PM10' ? 100 : 60;
+  const maxVal = Math.max(limit * 1.2, ...sorted.map((r) => r.value), 10);
+  const yMax = Math.ceil(maxVal / 20) * 20;
   const w = 680;
-  const h = 190;
-  const padL = 36;
+  const h = 180;
+  const padL = 38;
   const padR = 14;
   const padT = 12;
   const padB = 26;
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
+  const strokeColor = pollutant === 'PM10' ? '#D98245' : '#1B7A54';
+  const fillColor = pollutant === 'PM10' ? 'rgba(217,130,69,0.18)' : 'rgba(27,122,84,0.18)';
 
-  const toX = (i: number) =>
-    allDates.length <= 1 ? padL + innerW / 2 : padL + (i / (allDates.length - 1)) * innerW;
+  const toX = (i: number) => (sorted.length <= 1 ? padL + innerW / 2 : padL + (i / (sorted.length - 1)) * innerW);
   const toY = (v: number) => padT + innerH - (v / yMax) * innerH;
-
-  const buildPath = (map: Map<string, number>) => {
-    const pts: { x: number; y: number }[] = [];
-    allDates.forEach((d, i) => {
-      const val = map.get(d);
-      if (val !== undefined) pts.push({ x: toX(i), y: toY(val) });
-    });
-    if (pts.length === 0) return { line: '', area: '', last: null as { x: number; y: number } | null };
-    const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    const area = `${line} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
-    return { line, area, last: pts[pts.length - 1] };
-  };
-
-  const p25 = buildPath(pm25Map);
-  const p10 = buildPath(pm10Map);
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(t * yMax));
-  const labelStep = Math.max(1, Math.floor(allDates.length / 6));
+  const line = sorted.map((r, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(r.value).toFixed(1)}`).join(' ');
+  const area = `${line} L ${toX(sorted.length - 1).toFixed(1)} ${(padT + innerH).toFixed(1)} L ${toX(0).toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
+  const yTicks = [0, 0.5, 1].map((t) => Math.round(t * yMax));
+  const labelStep = Math.max(1, Math.floor(sorted.length / 5));
+  const limitY = toY(limit);
 
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="w-full h-[210px]"
+      className="w-full h-[190px]"
       role="img"
-      aria-label="PM2.5 and PM10 concentration trend chart"
+      aria-label={`${pollutant} concentration trend chart`}
     >
-      <defs>
-        <linearGradient id="pm25Fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#1B7A54" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#1B7A54" stopOpacity="0.02" />
-        </linearGradient>
-        <linearGradient id="pm10Fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#D98245" stopOpacity="0.26" />
-          <stop offset="100%" stopColor="#D98245" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-
       {yTicks.map((t) => {
         const y = toY(t);
         return (
           <g key={t}>
-            <line
-              x1={padL}
-              y1={y}
-              x2={w - padR}
-              y2={y}
-              stroke="#E4ECE6"
-              strokeWidth="1"
-            />
+            <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="#E4ECE6" strokeWidth="1" />
             <text x={padL - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#6F857B">
               {t}
             </text>
           </g>
         );
       })}
-
-      {p10.area && <path d={p10.area} fill="url(#pm10Fill)" />}
-      {p25.area && <path d={p25.area} fill="url(#pm25Fill)" />}
-      {p10.line && <path d={p10.line} fill="none" stroke="#D98245" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />}
-      {p25.line && <path d={p25.line} fill="none" stroke="#1B7A54" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />}
-
-      {p10.last && <circle cx={p10.last.x} cy={p10.last.y} r="4" fill="#D98245" stroke="#fff" strokeWidth="1.5" />}
-      {p25.last && <circle cx={p25.last.x} cy={p25.last.y} r="4" fill="#1B7A54" stroke="#fff" strokeWidth="1.5" />}
-
-      {allDates.map((d, i) => {
-        if (i !== 0 && i !== allDates.length - 1 && i % labelStep !== 0) return null;
+      <line x1={padL} y1={limitY} x2={w - padR} y2={limitY} stroke="#B85F24" strokeDasharray="4 4" strokeWidth="1" opacity="0.7" />
+      <text x={w - padR} y={Math.max(10, limitY - 4)} textAnchor="end" fontSize="9.5" fill="#B85F24">
+        24h limit {limit} µg/m³
+      </text>
+      <path d={area} fill={fillColor} />
+      <path d={line} fill="none" stroke={strokeColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      {sorted.map((r, i) => {
+        if (i !== 0 && i !== sorted.length - 1 && i % labelStep !== 0) return null;
         return (
-          <text key={d} x={toX(i)} y={h - 6} textAnchor="middle" fontSize="10" fill="#6F857B">
-            {formatDateOnly(d)}
+          <text key={`${r.measuredAt}-${i}`} x={toX(i)} y={h - 6} textAnchor="middle" fontSize="10" fill="#6F857B">
+            {formatDateOnly(r.measuredAt)}
           </text>
         );
       })}
@@ -167,641 +110,499 @@ function TrendChart({
   );
 }
 
-export function DashboardView() {
-  const { user, role, loading: authLoading } = useAuth();
-  const isOfficerOrAdmin = Boolean(user) && !authLoading && (role === 'officer' || role === 'admin');
+function DashboardViewInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, isDemoSession } = useAuth();
+  const { openAssistant } = useAssistant();
+
+  const urlStationId = searchParams.get('stationId') || '';
+  const urlPollutant = searchParams.get('pollutant') === 'PM10' ? 'PM10' : 'PM2.5';
+  const rawDays = Number(searchParams.get('days'));
+  const urlDays: 7 | 14 | 30 = rawDays === 7 || rawDays === 30 ? rawDays : 14;
 
   const [stations, setStations] = useState<StationSummary[]>([]);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
-  const [pm25Readings, setPm25Readings] = useState<Reading[]>([]);
-  const [pm10Readings, setPm10Readings] = useState<Reading[]>([]);
+  const [invalidStationNotice, setInvalidStationNotice] = useState<string | null>(null);
+  const [pollutant, setPollutant] = useState<'PM2.5' | 'PM10'>(urlPollutant);
+  const [days, setDays] = useState<7 | 14 | 30>(urlDays);
+
+  const [trendReadings, setTrendReadings] = useState<Reading[]>([]);
   const [myIncidents, setMyIncidents] = useState<Incident[]>([]);
   const [communityIncidents, setCommunityIncidents] = useState<PublicIncidentSummary[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
-  const [days, setDays] = useState<7 | 14 | 30>(14);
-  const [updateTab, setUpdateTab] = useState<'reports' | 'community' | 'bulletins'>('reports');
-  const [showFullMap, setShowFullMap] = useState(false);
-  const [selectedDayIdx, setSelectedDayIdx] = useState(3);
-  const [weekOffset, setWeekOffset] = useState(0);
+
   const [loadingStations, setLoadingStations] = useState(true);
+  const [stationsError, setStationsError] = useState<string | null>(null);
   const [loadingReadings, setLoadingReadings] = useState(false);
 
-  // Initial load: stations, public community summary, bulletins, and authenticated personal reports
+  const storageKey = user ? `vayu:resident-station:${isDemoSession ? 'demo' : 'live'}:${user.id}` : null;
+
+  // 1) Load stations independently so the map renders immediately!
+  const fetchStations = () => {
+    setLoadingStations(true);
+    setStationsError(null);
+    fetch('/api/stations')
+      .then(async (r) => {
+        const json = await r.json().catch(() => null);
+        if (!r.ok || !json?.success || !Array.isArray(json.data)) {
+          throw new Error(json?.error || (r.status === 503 ? 'Database not connected.' : 'Could not load monitoring stations.'));
+        }
+        const list = json.data as StationSummary[];
+        setStations(list);
+
+        if (list.length > 0) {
+          if (urlStationId) {
+            if (list.some((s) => s.id === urlStationId)) {
+              setSelectedStationId(urlStationId);
+              setInvalidStationNotice(null);
+            } else {
+              const fallback = list.find((s) => s.city.toLowerCase() === 'mumbai') || list[0];
+              setSelectedStationId(fallback.id);
+              setInvalidStationNotice(`Station "${urlStationId}" was not found; showing ${fallback.name}.`);
+            }
+          } else {
+            let remembered: string | null = null;
+            try {
+              remembered = storageKey ? localStorage.getItem(storageKey) : null;
+            } catch {
+              remembered = null;
+            }
+            const pick =
+              (remembered && list.find((s) => s.id === remembered)) ||
+              list.find((s) => s.city.toLowerCase() === 'mumbai') ||
+              list[0];
+            setSelectedStationId(pick.id);
+            setInvalidStationNotice(null);
+          }
+        }
+      })
+      .catch((err) => {
+        setStationsError((err as Error).message || 'Could not load stations.');
+      })
+      .finally(() => setLoadingStations(false));
+  };
+
+  useEffect(() => {
+    fetchStations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, isDemoSession]);
+
+  // Sync when URL stationId/pollutant/days changes (Back/Forward)
+  useEffect(() => {
+    if (urlStationId && stations.length > 0 && stations.some((s) => s.id === urlStationId) && urlStationId !== selectedStationId) {
+      setSelectedStationId(urlStationId);
+      setInvalidStationNotice(null);
+    }
+    setPollutant(urlPollutant);
+    setDays(urlDays);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlStationId, urlPollutant, urlDays]);
+
+  // 2) Load personal reports, community preview, and bulletins independently (never blocks map!)
   useEffect(() => {
     let active = true;
-    const personalPromise = user
-      ? api<Incident[]>('/api/me/incidents').catch(() => [])
-      : Promise.resolve<Incident[]>([]);
-
-    Promise.all([
-      fetch('/api/stations').then((r) => r.json()).catch(() => null),
-      fetch('/api/incidents').then((r) => r.json()).catch(() => null),
-      fetch('/api/news').then((r) => r.json()).catch(() => null),
-      personalPromise,
-    ]).then(([stnJson, commJson, newsJson, mine]) => {
-      if (!active) return;
-      if (stnJson?.success && Array.isArray(stnJson.data) && stnJson.data.length > 0) {
-        setStations(stnJson.data);
-        const preferred =
-          stnJson.data.find((s: StationSummary) => s.city.toLowerCase() === 'mumbai') ||
-          stnJson.data[0];
-        setSelectedStationId(preferred.id);
-      }
-      if (commJson?.success && Array.isArray(commJson.data)) {
-        setCommunityIncidents(commJson.data);
-      }
-      if (newsJson?.success && Array.isArray(newsJson.data)) {
-        setNews(newsJson.data);
-      }
-      setMyIncidents(mine);
-      setLoadingStations(false);
-    });
+    if (user) {
+      api<Incident[]>('/api/me/incidents')
+        .then((mine) => {
+          if (active) setMyIncidents(mine || []);
+        })
+        .catch(() => null);
+    } else {
+      setMyIncidents([]);
+    }
+    fetch('/api/incidents')
+      .then((r) => r.json())
+      .then((j) => {
+        if (active && j?.success && Array.isArray(j.data)) setCommunityIncidents(j.data);
+      })
+      .catch(() => null);
+    fetch('/api/news')
+      .then((r) => r.json())
+      .then((j) => {
+        if (active && j?.success && Array.isArray(j.data)) setNews(j.data);
+      })
+      .catch(() => null);
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [user?.id, isDemoSession]);
 
-  // Load PM2.5 + PM10 readings whenever station or window changes
+  // 3) Load station trend readings for active selection
   useEffect(() => {
     if (!selectedStationId) return;
-    let active = true;
+    const ctrl = new AbortController();
     setLoadingReadings(true);
-    Promise.all([
-      fetch(`/api/stations/${encodeURIComponent(selectedStationId)}/readings?pollutant=PM2.5&days=${days}`)
-        .then((r) => r.json())
-        .catch(() => null),
-      fetch(`/api/stations/${encodeURIComponent(selectedStationId)}/readings?pollutant=PM10&days=${days}`)
-        .then((r) => r.json())
-        .catch(() => null),
-    ]).then(([r25, r10]) => {
-      if (!active) return;
-      setPm25Readings(r25?.success && Array.isArray(r25.data) ? r25.data : []);
-      setPm10Readings(r10?.success && Array.isArray(r10.data) ? r10.data : []);
-      setLoadingReadings(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [selectedStationId, days]);
+    fetch(
+      `/api/stations/${encodeURIComponent(selectedStationId)}/readings?pollutant=${encodeURIComponent(pollutant)}&days=${days}`,
+      { signal: ctrl.signal }
+    )
+      .then((r) => r.json())
+      .then((j) => {
+        setTrendReadings(j?.success && Array.isArray(j.data) ? j.data : []);
+      })
+      .catch((err) => {
+        if ((err as Error).name !== 'AbortError') setTrendReadings([]);
+      })
+      .finally(() => setLoadingReadings(false));
+    return () => ctrl.abort();
+  }, [selectedStationId, pollutant, days]);
+
+  const updateUrl = (nextStationId: string, nextPollutant: 'PM2.5' | 'PM10', nextDays: 7 | 14 | 30) => {
+    const sp = new URLSearchParams();
+    if (nextStationId) sp.set('stationId', nextStationId);
+    if (nextPollutant !== 'PM2.5') sp.set('pollutant', nextPollutant);
+    if (nextDays !== 14) sp.set('days', String(nextDays));
+    const qs = sp.toString();
+    router.replace(qs ? `/overview?${qs}` : '/overview', { scroll: false });
+  };
+
+  const handleSelectStation = (id: string) => {
+    setSelectedStationId(id);
+    setInvalidStationNotice(null);
+    try {
+      if (storageKey) localStorage.setItem(storageKey, id);
+    } catch {
+      // ignore storage quota errors
+    }
+    updateUrl(id, pollutant, days);
+  };
 
   const activeStation = useMemo(
     () => stations.find((s) => s.id === selectedStationId) || stations[0] || null,
     [stations, selectedStationId]
   );
 
-  // Build week strip anchored strictly to real latest reading timestamp (no hardcoded 2019 fallback)
-  const weekDays = useMemo(() => {
-    const anchorStr = activeStation?.measuredAt;
-    if (!anchorStr) return [];
-    const anchor = new Date(anchorStr);
-    if (Number.isNaN(anchor.getTime())) return [];
-    anchor.setUTCDate(anchor.getUTCDate() - 3 + weekOffset * 7);
-    const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(anchor);
-      d.setUTCDate(anchor.getUTCDate() + i);
-      return {
-        label: labels[d.getUTCDay()],
-        day: d.getUTCDate(),
-        monthYear: d.toLocaleString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-      };
-    });
-  }, [activeStation, weekOffset]);
+  const analyticsHref = activeStation
+    ? `/analytics?stationId=${encodeURIComponent(activeStation.id)}&pollutant=${encodeURIComponent(pollutant)}&days=${days}`
+    : '/analytics';
 
   const activeCount = myIncidents.filter((i) => i.status !== 'closed').length;
   const closedCount = myIncidents.filter((i) => i.status === 'closed').length;
-  const closedPct = myIncidents.length > 0 ? Math.round((closedCount / myIncidents.length) * 100) : 0;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_336px] gap-5 items-start">
-      {/* CENTER WORKSPACE */}
-      <div className="space-y-5 min-w-0">
-        {/* Location Hero Banner */}
-        <section className="relative overflow-hidden rounded-[24px] bg-[#103C32] text-white px-6 py-6 sm:px-7 sm:py-7 shadow-sm">
-          {/* Decorative lightweight skyline SVG */}
-          <svg
-            className="hidden sm:block absolute right-0 bottom-0 h-full w-[48%] pointer-events-none opacity-80"
-            viewBox="0 0 420 180"
-            preserveAspectRatio="xMaxYMax slice"
-            aria-hidden="true"
-          >
-            <circle cx="325" cy="68" r="24" fill="#F9C598" opacity="0.92" />
-            <path d="M0 155 Q110 130 220 150 T420 138 L420 180 L0 180 Z" fill="#175244" />
-            <path d="M120 180 L195 62 L270 180" fill="none" stroke="#8CC3B0" strokeWidth="2.5" opacity="0.65" />
-            <path d="M195 62 L145 180 M195 62 L165 180 M195 62 L225 180 M195 62 L245 180" stroke="#8CC3B0" strokeWidth="1" opacity="0.4" />
-            <rect x="290" y="102" width="18" height="78" fill="#1C5E4E" />
-            <rect x="314" y="88" width="22" height="92" fill="#1C5E4E" />
-            <rect x="342" y="110" width="16" height="70" fill="#1C5E4E" />
-            <rect x="364" y="96" width="26" height="84" fill="#175244" />
-            <rect x="396" y="118" width="20" height="62" fill="#1C5E4E" />
-            <path d="M0 162 Q120 146 250 164 T420 158 L420 180 L0 180 Z" fill="#0C2E26" />
-          </svg>
-
-          <div className="relative z-10 max-w-md space-y-4">
+    <div className="space-y-4">
+      {/* 1. Compact Header */}
+      <section className="rounded-xl bg-[#103C32] text-white px-5 py-4 sm:px-6 sm:py-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#C6E2D6]">
-              <label htmlFor="dashboard-station-select" className="sr-only">
-                Select monitoring location
+              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white mr-1">
+                Overview
+              </h1>
+              <span aria-hidden="true" className="opacity-40">|</span>
+              <span className="text-xs">
+                {activeStation?.source || (isDemoSession ? 'Synthetic demo dataset (not live)' : 'Historical baseline (2015–2020)')}
+                {activeStation?.measuredAt ? ` · Latest ${formatDateOnly(activeStation.measuredAt)}` : ''}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="overview-station-select" className="text-xs font-medium text-[#B0EFD1]">
+                Station
               </label>
               <select
-                id="dashboard-station-select"
+                id="overview-station-select"
                 value={selectedStationId}
-                onChange={(e) => setSelectedStationId(e.target.value)}
+                onChange={(e) => handleSelectStation(e.target.value)}
                 disabled={loadingStations || stations.length === 0}
-                className="bg-white/10 hover:bg-white/15 border border-white/15 rounded-full px-3 py-1 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#B0EFD1] cursor-pointer"
+                className="bg-[#175244] hover:bg-[#1E6352] border border-white/25 rounded-lg px-3 py-1.5 text-xs font-medium text-white focus:outline-none focus:ring-2 focus:ring-[#B0EFD1] cursor-pointer max-w-full"
               >
                 {stations.map((s) => (
-                  <option key={s.id} value={s.id} className="text-[#103C32]">
-                    {s.city}, {s.state}
+                  <option key={s.id} value={s.id} className="bg-white text-[#103C32]">
+                    {s.name} · {s.city}
                   </option>
                 ))}
               </select>
-              <span aria-hidden="true" className="opacity-50">|</span>
-              <span>Historical baseline (2015–2020)</span>
-            </div>
-
-            <h1 className="text-[28px] sm:text-[32px] font-semibold leading-tight tracking-tight text-white">
-              Air quality in{' '}
-              <span className="font-serif italic font-normal text-[#E9F7EF]">
-                {activeStation?.city || 'India'}
-              </span>
-            </h1>
-
-            <Link
-              href={selectedStationId ? `/report?stationId=${encodeURIComponent(selectedStationId)}` : '/report'}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#FFB67D] hover:bg-[#ffa863] text-[#103C32] text-sm font-semibold shadow-sm transition-colors"
-            >
-              <span aria-hidden="true">+</span>
-              <span>Report pollution</span>
-            </Link>
-          </div>
-        </section>
-
-        {/* 3 Metric Cards */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Air quality summary metrics">
-          {/* PM2.5 */}
-          <div className="rounded-[22px] bg-white p-5 border border-[#E3EBE5] shadow-xs flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#103C32]">
-                <span className="w-7 h-7 rounded-xl bg-[#DDF5E8] text-[#14553D] flex items-center justify-center text-xs" aria-hidden="true">
-                  ●
-                </span>
-                <span>PM2.5</span>
-              </div>
-              <Link
-                href="#pollution-trends"
-                aria-label="View PM2.5 trend"
-                className="w-7 h-7 rounded-full border border-[#DDE7DF] flex items-center justify-center text-xs text-[#3D574C] hover:bg-[#F3F7F4]"
-              >
-                ↗
-              </Link>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <div className="text-[28px] font-bold tracking-tight tabular-nums text-[#103C32] leading-none">
-                  {activeStation?.latestPm25 !== null && activeStation?.latestPm25 !== undefined
-                    ? activeStation.latestPm25.toFixed(1)
-                    : '—'}
-                  <span className="text-xs font-normal text-[#6B8076] ml-1">µg/m³</span>
-                </div>
-                <div className="text-xs text-[#6B8076] mt-2">
-                  Fine particles · {activeStation?.pm25MeasuredAt ? formatDateOnly(activeStation.pm25MeasuredAt) : activeStation?.measuredAt ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
-                </div>
-              </div>
-              <MiniBars values={pm25Readings.map((r) => r.value)} color="#1B7A54" />
             </div>
           </div>
 
-          {/* PM10 */}
-          <div className="rounded-[22px] bg-white p-5 border border-[#E3EBE5] shadow-xs flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#103C32]">
-                <span className="w-7 h-7 rounded-xl bg-[#FDEBD8] text-[#B85F24] flex items-center justify-center text-xs" aria-hidden="true">
-                  ●
-                </span>
-                <span>PM10</span>
-              </div>
-              <Link
-                href="#pollution-trends"
-                aria-label="View PM10 trend"
-                className="w-7 h-7 rounded-full border border-[#DDE7DF] flex items-center justify-center text-xs text-[#3D574C] hover:bg-[#F3F7F4]"
-              >
-                ↗
-              </Link>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <div className="text-[28px] font-bold tracking-tight tabular-nums text-[#103C32] leading-none">
-                  {activeStation?.latestPm10 !== null && activeStation?.latestPm10 !== undefined
-                    ? activeStation.latestPm10.toFixed(1)
-                    : '—'}
-                  <span className="text-xs font-normal text-[#6B8076] ml-1">µg/m³</span>
-                </div>
-                <div className="text-xs text-[#6B8076] mt-2">
-                  Coarse &amp; fine · {activeStation?.pm10MeasuredAt ? formatDateOnly(activeStation.pm10MeasuredAt) : activeStation?.measuredAt ? formatDateOnly(activeStation.measuredAt) : 'N/A'}
-                </div>
-              </div>
-              <MiniBars values={pm10Readings.map((r) => r.value)} color="#D98245" />
-            </div>
-          </div>
+          <Link
+            href={activeStation ? `/report?stationId=${encodeURIComponent(activeStation.id)}` : '/report'}
+            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#FFB67D] hover:bg-[#ffa863] text-[#103C32] text-xs sm:text-sm font-semibold shadow-sm transition shrink-0 self-start sm:self-center"
+          >
+            <span aria-hidden="true">+</span>
+            <span>Report pollution</span>
+          </Link>
+        </div>
+      </section>
 
-          {/* My reports / Case queue */}
-          <div className="rounded-[22px] bg-white p-5 border border-[#E3EBE5] shadow-xs flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#103C32]">
-                <span className="w-7 h-7 rounded-xl bg-[#E1ECFA] text-[#1D4ED8] flex items-center justify-center text-xs" aria-hidden="true">
-                  ≡
-                </span>
-                <span>{isOfficerOrAdmin ? 'Case queue' : 'My reports'}</span>
-              </div>
-              <Link
-                href="/cases"
-                aria-label="View all reports"
-                className="w-7 h-7 rounded-full border border-[#DDE7DF] flex items-center justify-center text-xs text-[#3D574C] hover:bg-[#F3F7F4]"
-              >
-                ↗
-              </Link>
-            </div>
-            <div className="flex items-end justify-between gap-2">
-              <div>
-                <div className="text-[28px] font-bold tracking-tight tabular-nums text-[#103C32] leading-none">
-                  {myIncidents.length}
-                </div>
-                <div className="text-xs text-[#6B8076] mt-2">
-                  {activeCount} active · {closedCount} closed
-                </div>
-              </div>
-              {/* Progress ring */}
-              <svg className="w-11 h-11 -rotate-90 shrink-0" viewBox="0 0 36 36" aria-hidden="true">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#E4ECE6" strokeWidth="4" />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="#1B7A54"
-                  strokeWidth="4"
-                  strokeDasharray={`${Math.max(12, closedPct)} 100`}
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-          </div>
-        </section>
+      {invalidStationNotice && (
+        <div role="status" className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+          <span>{invalidStationNotice}</span>
+          <button
+            type="button"
+            onClick={() => setInvalidStationNotice(null)}
+            className="font-semibold underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-        {/* Pollution trends chart card */}
+      {/* 2. FIRST SUBSTANTIVE ROW: Real Leaflet Map (~2/3) + Station Panel (~1/3) */}
+      <section
+        id="air-map"
+        aria-label="Interactive air quality map and selected station"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch scroll-mt-4"
+      >
+        <div className="lg:col-span-8 min-w-0">
+          {stationsError ? (
+            <ErrorBanner message={stationsError} onRetry={fetchStations} />
+          ) : loadingStations ? (
+            <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-2xl" />
+          ) : (
+            <IndiaMap
+              stations={stations}
+              selectedStationId={selectedStationId}
+              onSelectStation={handleSelectStation}
+              newsItems={news}
+              heightClassName="h-[340px] sm:h-[390px]"
+            />
+          )}
+        </div>
+        <div className="lg:col-span-4 min-w-0">
+          {loadingStations ? (
+            <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-2xl" />
+          ) : (
+            <StationPanel
+              station={activeStation}
+              showChart={false}
+              analyticsHref={analyticsHref}
+            />
+          )}
+        </div>
+      </section>
+
+      {/* 3. Recent Personal Reports */}
+      <section className="rounded-xl bg-white p-5 border border-[#DCE7DF] shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-[17px] font-semibold text-[#103C32]">My recent reports</h2>
+            <p className="text-xs text-[#4A5F55]">
+              {activeCount} active · {closedCount} closed
+            </p>
+          </div>
+          <Link href="/cases" className="text-xs font-semibold text-[#087C68] hover:underline">
+            View all my reports →
+          </Link>
+        </div>
+
+        {myIncidents.length === 0 ? (
+          <div className="py-6 text-center text-xs text-[#5B7066] bg-[#F7FAF8] rounded-xl border border-[#E6EEE8]">
+            No reports submitted under your account yet.{' '}
+            <Link href="/report" className="font-semibold text-[#087C68] underline">
+              Report pollution
+            </Link>{' '}
+            to track your first case.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-xs text-[#4A5F55] border-b border-[#E9EFEA]">
+                  <th className="pb-2 font-medium">Report</th>
+                  <th className="pb-2 font-medium hidden sm:table-cell">Location</th>
+                  <th className="pb-2 font-medium hidden md:table-cell">Last updated</th>
+                  <th className="pb-2 font-medium">Status</th>
+                  <th className="pb-2 w-6" aria-hidden="true" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F0F4F1]">
+                {myIncidents.slice(0, 5).map((inc) => {
+                  const pill = getStatusPill(inc.status);
+                  return (
+                    <tr key={inc.id} className="hover:bg-[#F7FAF8] transition-colors">
+                      <td className="py-2.5 pr-3 font-medium text-[#103C32] max-w-[260px] truncate">
+                        <Link href={`/cases/${encodeURIComponent(inc.id)}`} className="hover:underline">
+                          {inc.title}
+                        </Link>
+                        <div className="text-[11px] font-normal text-[#4A5F55] sm:hidden">
+                          {inc.locationName} · {formatDateOnly(inc.updatedAt || inc.createdAt)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3 text-xs text-[#4F665B] hidden sm:table-cell">
+                        {inc.locationName}
+                      </td>
+                      <td className="py-2.5 pr-3 text-xs text-[#4F665B] hidden md:table-cell tabular-nums">
+                        {formatDateTime(inc.updatedAt || inc.createdAt)}
+                      </td>
+                      <td className="py-2.5 pr-2">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${pill.cls}`}>
+                          {pill.label}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right text-[#4A5F55]">
+                        <Link href={`/cases/${encodeURIComponent(inc.id)}`} aria-label={`Open ${inc.title}`}>
+                          ›
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Compact Trend Chart + Community/Bulletins + Assistant */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         <section
           id="pollution-trends"
-          className="rounded-[22px] bg-white p-5 sm:p-6 border border-[#E3EBE5] shadow-xs space-y-3"
+          className="xl:col-span-7 rounded-xl bg-white p-5 border border-[#DCE7DF] shadow-xs space-y-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[18px] font-semibold text-[#103C32]">Pollution trends</h2>
-              <div className="flex items-center gap-4 text-xs text-[#5B7066] mt-1">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#1B7A54]" aria-hidden="true" />
-                  PM2.5
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#D98245]" aria-hidden="true" />
-                  PM10
-                </span>
-              </div>
+              <h2 className="text-base font-semibold text-[#103C32]">
+                {activeStation ? `${activeStation.name} trend` : 'Station trend'}
+              </h2>
+              <p className="text-[11px] text-[#4A5F55]">
+                {pollutant} concentration (µg/m³) · Last {days} days of available readings
+              </p>
             </div>
-
-            <div className="flex flex-col items-end gap-1">
-              <label htmlFor="trend-days" className="sr-only">
-                Select trend window
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-full bg-[#F3F7F4] p-0.5 border border-[#DCE7DF]" role="group" aria-label="Select pollutant">
+                {(['PM2.5', 'PM10'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={pollutant === m}
+                    onClick={() => {
+                      setPollutant(m);
+                      updateUrl(selectedStationId, m, days);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                      pollutant === m ? 'bg-[#103C32] text-white' : 'text-[#4F665B] hover:text-[#103C32]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              <label htmlFor="overview-trend-days" className="sr-only">
+                Trend window
               </label>
               <select
-                id="trend-days"
+                id="overview-trend-days"
                 value={days}
-                onChange={(e) => setDays(Number(e.target.value) as 7 | 14 | 30)}
-                className="px-3 py-1.5 rounded-full border border-[#DDE7DF] bg-[#F6F8F5] text-xs font-medium text-[#103C32] focus:outline-none focus:ring-2 focus:ring-[#14553D]"
+                onChange={(e) => {
+                  const next = Number(e.target.value) as 7 | 14 | 30;
+                  setDays(next);
+                  updateUrl(selectedStationId, pollutant, next);
+                }}
+                className="px-2.5 py-1 rounded-full border border-[#DDE7DF] bg-[#F6F8F5] text-xs font-medium text-[#103C32]"
               >
-                <option value={7}>Last 7 days</option>
-                <option value={14}>Last 14 days</option>
-                <option value={30}>Last 30 days</option>
+                <option value={7}>7 days</option>
+                <option value={14}>14 days</option>
+                <option value={30}>30 days</option>
               </select>
-              <span className="text-[11px] text-[#6B8076]">Concentration (µg/m³)</span>
             </div>
           </div>
 
           {loadingReadings ? (
-            <Skeleton className="h-[210px] w-full rounded-2xl" />
+            <Skeleton className="h-[190px] w-full rounded-2xl" />
           ) : (
-            <TrendChart pm25={pm25Readings} pm10={pm10Readings} />
+            <TrendChart readings={trendReadings} pollutant={pollutant} />
           )}
-        </section>
 
-        {/* Expandable Interactive Air Quality Map */}
-        {showFullMap && (
-          <section id="air-map" className="rounded-[22px] bg-white p-5 border border-[#E3EBE5] shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[16px] font-semibold text-[#103C32]">Interactive Air Quality Map</h2>
-              <button
-                type="button"
-                onClick={() => setShowFullMap(false)}
-                className="text-xs font-medium text-[#14553D] hover:underline"
-              >
-                Hide map
-              </button>
-            </div>
-            <div className="rounded-2xl overflow-hidden border border-[#DDE7DF]">
-              <IndiaMap
-                stations={stations}
-                selectedStationId={selectedStationId}
-                onSelectStation={(id) => setSelectedStationId(id)}
-              />
-            </div>
-          </section>
-        )}
-
-        {/* My recent reports / Recent cases */}
-        <section className="rounded-[22px] bg-white p-5 sm:p-6 border border-[#E3EBE5] shadow-xs">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-[18px] font-semibold text-[#103C32]">
-              {isOfficerOrAdmin ? 'Recent cases' : 'My recent reports'}
-            </h2>
-            <Link href="/cases" className="text-xs font-semibold text-[#14553D] hover:underline">
-              View all →
+          <div className="flex justify-end">
+            <Link href={analyticsHref} className="text-xs font-semibold text-[#087C68] hover:underline">
+              Open detailed Analytics →
             </Link>
           </div>
-
-          {myIncidents.length === 0 ? (
-            <div className="py-8 text-center text-sm text-[#5B7066]">
-              No reports submitted under your account yet.{' '}
-              <Link href="/report" className="font-semibold text-[#14553D] underline">
-                Report an issue
-              </Link>{' '}
-              to create one.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="text-xs text-[#6B8076] border-b border-[#E9EFEA]">
-                    <th className="pb-2.5 font-medium">Report</th>
-                    <th className="pb-2.5 font-medium hidden sm:table-cell">Location</th>
-                    <th className="pb-2.5 font-medium hidden md:table-cell">Submitted</th>
-                    <th className="pb-2.5 font-medium">Status</th>
-                    <th className="pb-2.5 w-6" aria-hidden="true" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F0F4F1]">
-                  {myIncidents.slice(0, 5).map((inc) => {
-                    const pill = getStatusPill(inc.status);
-                    return (
-                      <tr key={inc.id} className="hover:bg-[#F7FAF8] transition-colors">
-                        <td className="py-3 pr-3 font-medium text-[#103C32] max-w-[240px] truncate">
-                          <Link href={`/cases/${encodeURIComponent(inc.id)}`} className="hover:underline">
-                            {inc.title}
-                          </Link>
-                          <div className="text-xs font-normal text-[#6B8076] sm:hidden">
-                            {inc.locationName} · {formatDateOnly(inc.createdAt)}
-                          </div>
-                        </td>
-                        <td className="py-3 pr-3 text-[#4F665B] hidden sm:table-cell">
-                          {inc.locationName}
-                        </td>
-                        <td className="py-3 pr-3 text-[#4F665B] hidden md:table-cell tabular-nums">
-                          {formatDateOnly(inc.createdAt)}
-                        </td>
-                        <td className="py-3 pr-2">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${pill.cls}`}>
-                            {pill.label}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right text-[#6B8076]">
-                          <Link href={`/cases/${encodeURIComponent(inc.id)}`} aria-label={`Open ${inc.title}`}>
-                            ›
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* RIGHT ACTIVITY COLUMN */}
-      <aside className="space-y-5 w-full">
-        {/* Compact Week Selector */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-[17px] font-semibold text-[#103C32]">
-              {weekDays[3]?.monthYear || 'No dated readings'}
-            </h2>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label="Previous week"
-                onClick={() => setWeekOffset((w) => w - 1)}
-                className="w-7 h-7 rounded-full bg-white border border-[#DDE7DF] text-[#103C32] flex items-center justify-center hover:bg-[#F3F7F4]"
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                aria-label="Next week"
-                onClick={() => setWeekOffset((w) => w + 1)}
-                className="w-7 h-7 rounded-full bg-white border border-[#DDE7DF] text-[#103C32] flex items-center justify-center hover:bg-[#F3F7F4]"
-              >
-                ›
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {weekDays.map((d, idx) => {
-              const selected = idx === selectedDayIdx;
-              return (
-                <button
-                  key={`${d.label}-${d.day}`}
-                  type="button"
-                  onClick={() => setSelectedDayIdx(idx)}
-                  aria-pressed={selected}
-                  className={`py-2.5 rounded-full flex flex-col items-center gap-1 transition-colors ${
-                    selected
-                      ? 'bg-[#103C32] text-white shadow-xs'
-                      : 'text-[#4F665B] hover:bg-white/70'
-                  }`}
-                >
-                  <span className="text-[11px] opacity-80">{d.label}</span>
-                  <span className="text-sm font-semibold tabular-nums">{d.day}</span>
-                </button>
-              );
-            })}
-          </div>
         </section>
 
-        {/* Map Preview Card */}
-        <section id="air-map" className="relative overflow-hidden rounded-[22px] border border-[#DDE7DF] bg-[#DCEEE5] h-[168px] shadow-xs">
-          {/* Subtle grid map preview */}
-          <svg className="absolute inset-0 w-full h-full opacity-55" viewBox="0 0 320 168" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 40 L320 90 M0 110 L320 50 M70 0 L120 168 M210 0 L180 168 M270 0 L300 168" stroke="#FFFFFF" strokeWidth="4" />
-            <circle cx="108" cy="68" r="7" fill="#103C32" stroke="#FFFFFF" strokeWidth="2.5" />
-            <circle cx="205" cy="48" r="5" fill="#1B7A54" stroke="#FFFFFF" strokeWidth="2" opacity="0.8" />
-            <circle cx="58" cy="36" r="5" fill="#1B7A54" stroke="#FFFFFF" strokeWidth="2" opacity="0.7" />
-          </svg>
-          <div className="relative z-10 h-full p-3 flex flex-col justify-end">
-            <button
-              type="button"
-              onClick={() => setShowFullMap((v) => !v)}
-              className="w-full rounded-2xl bg-white px-4 py-3 flex items-center justify-between shadow-sm hover:bg-[#F7FAF8] transition-colors text-left"
-            >
-              <div>
-                <div className="text-sm font-semibold text-[#103C32]">
-                  {showFullMap ? 'Hide the air map' : 'Explore the air map'}
-                </div>
-                <div className="text-xs text-[#6B8076]">
-                  {stations.length || 26} locations across India
-                </div>
+        <div className="xl:col-span-5 grid grid-cols-1 gap-4">
+          {/* Community & Bulletins Preview */}
+          <section className="rounded-xl bg-white p-5 border border-[#DCE7DF] shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#103C32]">Community</h2>
+                <Link href="/updates?tab=community" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+                  View all →
+                </Link>
               </div>
-              <span className="w-9 h-9 rounded-full bg-[#103C32] text-white flex items-center justify-center shrink-0">
-                ↗
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* Updates Card */}
-        <section id="updates-community" className="rounded-[22px] bg-white p-5 border border-[#E3EBE5] shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[17px] font-semibold text-[#103C32]">Updates</h2>
-            <Link href="/cases" className="text-xs font-semibold text-[#14553D] hover:underline">
-              View all →
-            </Link>
-          </div>
-
-          <div className="flex items-center gap-4 border-b border-[#E9EFEA] text-xs font-medium">
-            {(['reports', 'community', 'bulletins'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setUpdateTab(tab)}
-                className={`pb-2.5 border-b-2 transition-colors capitalize ${
-                  updateTab === tab
-                    ? 'border-[#103C32] text-[#103C32] font-semibold'
-                    : 'border-transparent text-[#6B8076] hover:text-[#103C32]'
-                }`}
-              >
-                {tab === 'reports' ? (isOfficerOrAdmin ? 'Queue' : 'My reports') : tab}
-              </button>
-            ))}
-          </div>
-
-          <div id="updates-bulletins" className="space-y-3.5">
-            {updateTab === 'bulletins' ? (
-              news.length === 0 ? (
-                <p className="text-xs text-[#6B8076] py-3">
-                  No air-quality bulletins available from PIB right now.
-                </p>
+              {communityIncidents.length === 0 ? (
+                <p className="text-xs text-[#4A5F55]">No public summaries yet.</p>
               ) : (
-                news.slice(0, 3).map((item) => (
-                  <a
-                    key={item.id}
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block p-2.5 rounded-xl hover:bg-[#F7FAF8] transition-colors"
+                communityIncidents.slice(0, 2).map((c) => (
+                  <Link
+                    key={c.id}
+                    href={`/cases/${encodeURIComponent(c.id)}`}
+                    className="block p-2.5 rounded-xl bg-[#F7FAF8] hover:bg-[#ECF5F0] transition"
                   >
-                    <div className="text-xs font-semibold text-[#103C32] line-clamp-2">
-                      {item.title}
-                    </div>
-                    <div className="text-[11px] text-[#6B8076] mt-1">
-                      {item.source} · {formatDateOnly(item.publishedAt)}
-                    </div>
-                  </a>
+                    <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{c.title}</div>
+                    <div className="text-[10px] text-[#4A5F55] mt-0.5">{c.areaLabel} · {formatDateOnly(c.createdAt)}</div>
+                  </Link>
                 ))
-              )
-            ) : updateTab === 'community' ? (
-              communityIncidents.length === 0 ? (
-                <p className="text-xs text-[#6B8076] py-3">No public community updates yet.</p>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#103C32]">Bulletins</h2>
+                <Link href="/updates?tab=bulletins" className="text-[11px] font-semibold text-[#087C68] hover:underline">
+                  View all →
+                </Link>
+              </div>
+              {news.length === 0 ? (
+                <p className="text-xs text-[#4A5F55]">No PIB bulletins available right now.</p>
               ) : (
-                communityIncidents.slice(0, 3).map((inc) => {
-                  const pill = getStatusPill(inc.status);
-                  return (
-                    <Link
-                      key={inc.id}
-                      href={`/cases/${encodeURIComponent(inc.id)}`}
-                      className="flex items-start gap-3 p-1.5 rounded-xl hover:bg-[#F7FAF8] transition-colors"
-                    >
-                      <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs shrink-0 ${pill.cls}`} aria-hidden="true">
-                        ●
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#103C32] truncate">
-                          {pill.label} · {inc.areaLabel}
-                        </div>
-                        <div className="text-xs text-[#5B7066] line-clamp-2 mt-0.5">
-                          {inc.title}
-                        </div>
-                        <div className="text-[11px] text-[#7D9187] mt-0.5">
-                          {formatDateTime(inc.createdAt)}
-                        </div>
+                news.slice(0, 2).map((n) => {
+                  const href = safeHttpUrl(n.url);
+                  if (!href) {
+                    return (
+                      <div key={n.id} className="block p-2.5 rounded-lg bg-[#F7FAF8]">
+                        <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{n.title}</div>
+                        <div className="text-[11px] text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
                       </div>
-                    </Link>
+                    );
+                  }
+                  return (
+                    <a
+                      key={n.id}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block p-2.5 rounded-lg bg-[#F7FAF8] hover:bg-[#ECF5F0] transition"
+                    >
+                      <div className="text-xs font-semibold text-[#103C32] line-clamp-1">{n.title}</div>
+                      <div className="text-[11px] text-[#4A5F55] mt-0.5">{n.source} · {formatDateOnly(n.publishedAt)}</div>
+                    </a>
                   );
                 })
-              )
-            ) : myIncidents.length === 0 ? (
-              <p className="text-xs text-[#6B8076] py-3">No updates on your reports yet.</p>
-            ) : (
-              myIncidents.slice(0, 3).map((inc) => {
-                const pill = getStatusPill(inc.status);
-                return (
-                  <Link
-                    key={inc.id}
-                    href={`/cases/${encodeURIComponent(inc.id)}`}
-                    className="flex items-start gap-3 p-1.5 rounded-xl hover:bg-[#F7FAF8] transition-colors"
-                  >
-                    <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs shrink-0 ${pill.cls}`} aria-hidden="true">
-                      ●
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#103C32] truncate">
-                        {pill.label}
-                      </div>
-                      <div className="text-xs text-[#5B7066] line-clamp-2 mt-0.5">
-                        {inc.title}
-                      </div>
-                      <div className="text-[11px] text-[#7D9187] mt-0.5">
-                        {formatDateTime(inc.createdAt)}
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })
-            )}
-          </div>
-        </section>
+              )}
+            </div>
+          </section>
 
-        {/* Mint Vayu Assistant Entry Card */}
-        <section id="vayu-assistant" className="rounded-[22px] bg-[#C9F0DD] p-5 border border-[#B0E4CC] space-y-3">
-          <div>
-            <h2 className="text-[16px] font-semibold text-[#103C32]">Vayu Assistant</h2>
-            <p className="text-xs text-[#2B5A48] mt-0.5">
-              Ask about air quality, CPCB standards, or your reports.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              const btn = document.querySelector<HTMLButtonElement>('button[aria-label*="Vayu Assistant"], button[aria-label*="assistant"]');
-              btn?.click();
-            }}
-            className="w-full rounded-full bg-white px-4 py-2.5 flex items-center justify-between text-xs text-[#5B7066] shadow-xs hover:bg-[#F8FCFA] transition-colors"
-          >
-            <span>What does PM2.5 mean?</span>
-            <span className="w-7 h-7 rounded-full bg-[#103C32] text-white flex items-center justify-center shrink-0">
-              →
-            </span>
-          </button>
-        </section>
-      </aside>
+          {/* Vayu Assistant Entry Card (uses shared openAssistant action) */}
+          <section className="rounded-xl bg-[#C9F0DD] p-4 border border-[#B0E4CC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#103C32]">Vayu Assistant</h2>
+              <p className="text-xs text-[#2B5A48] mt-0.5">
+                Ask about PM2.5, CPCB limits, or your reports.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAssistant('What does PM2.5 mean?')}
+              className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-[#103C32] shadow-xs hover:bg-[#F8FCFA] transition shrink-0"
+            >
+              <span>Ask “What does PM2.5 mean?”</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </section>
+        </div>
+      </div>
     </div>
+  );
+}
+
+export function DashboardView() {
+  return (
+    <Suspense fallback={<Skeleton className="h-[420px] w-full rounded-2xl" />}>
+      <DashboardViewInner />
+    </Suspense>
   );
 }

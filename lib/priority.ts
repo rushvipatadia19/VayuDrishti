@@ -8,6 +8,17 @@ import type { CorrectiveAction, Incident, PriorityAssessment } from '@/lib/types
  *   3. Standard: active case under review or action taken
  *   4. Resolved: closed cases
  */
+export function getIstDateString(iso: string = new Date().toISOString()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
 export function assessIncidentPriority(
   incident: Incident,
   tasks: CorrectiveAction[] = [],
@@ -23,7 +34,7 @@ export function assessIncidentPriority(
     };
   }
 
-  const todayStr = nowIso.slice(0, 10);
+  const todayStr = getIstDateString(nowIso);
   const hasOverdueTask = tasks.some(
     (t) =>
       t.incidentId === incident.id &&

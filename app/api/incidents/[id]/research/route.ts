@@ -4,7 +4,12 @@ import { DbError, getIncident, getLatestResearch, saveIncidentResearch } from '@
 import { logger } from '@/lib/logger';
 import { performIncidentResearch } from '@/lib/research';
 import { ResearchIncidentSchema } from '@/lib/schemas';
-import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
+import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
+import {
+  demoBuildAndSaveSampleResearch,
+  demoGetIncident,
+  demoGetLatestResearch,
+} from '@/lib/demo/store';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -15,7 +20,7 @@ interface RouteContext {
  * Retrieves the latest cached research for an incident
  */
 export async function GET(req: NextRequest, context: RouteContext) {
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
@@ -26,6 +31,18 @@ export async function GET(req: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   if (!id) {
     return fail('Incident ID required', 400, 'VALIDATION');
+  }
+
+  if (user.isDemoSession) {
+    const demoInc = demoGetIncident(id);
+    if (!demoInc) {
+      return fail('Incident not found', 404, 'NOT_FOUND');
+    }
+    const existing = demoGetLatestResearch(id);
+    if (!existing) {
+      return fail('No research records found for this incident', 404, 'NOT_FOUND');
+    }
+    return ok(existing);
   }
 
   try {
@@ -63,7 +80,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
   }
 
   // Authorization check: Officer or Admin required
-  const user = await getAuthenticatedUser(req);
+  const user = await getDemoOrAuthUser(req);
   if (!user) {
     return fail('Unauthorized: Please sign in with an officer account', 401, 'UNAUTHORIZED');
   }
@@ -83,6 +100,23 @@ export async function POST(req: NextRequest, context: RouteContext) {
 
   const parsed = ResearchIncidentSchema.safeParse(body);
   const forceRefresh = parsed.success ? parsed.data.forceRefresh : false;
+
+  if (user.isDemoSession) {
+    const demoInc = demoGetIncident(id);
+    if (!demoInc) {
+      return fail('Incident not found', 404, 'NOT_FOUND');
+    }
+    const { incident } = demoInc;
+    const fingerprint = `demo:${incident.category}:${incident.pollutant ?? 'none'}:${incident.locationName}:${incident.reportedValue ?? 'none'}:${incident.status}`;
+    if (!forceRefresh) {
+      const existing = demoGetLatestResearch(id);
+      if (existing && existing.fingerprint === fingerprint) {
+        return ok(existing, 'Retrieved cached sample demo research');
+      }
+    }
+    const saved = demoBuildAndSaveSampleResearch(incident, fingerprint);
+    return ok(saved, 'Sample demo research generated (no external API credits used)');
+  }
 
   try {
     const incidentData = await getIncident(id);
@@ -119,6 +153,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
         503,
         'PROVIDER_UNCONFIGURED'
       );
+    }
+    if (error?.name === 'TAVILY_REJECTED') {
+      return fail(error.message, 502, 'PROVIDER_ERROR');
     }
 
     logger.error('Incident web research failed', {

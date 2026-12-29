@@ -11,17 +11,29 @@ interface AirQualitySectionProps {
 export function AirtraceAirQuality({ stations: initialStations, loading }: AirQualitySectionProps) {
   const [stations, setStations] = useState<StationSummary[]>(initialStations || []);
   const [selectedStationId, setSelectedStationId] = useState<string>('');
+  const [dbDisconnected, setDbDisconnected] = useState(false);
   const [trendDays, setTrendDays] = useState<number[]>([45, 52, 60, 58, 64, 70, 68]);
 
   useEffect(() => {
     if (stations.length === 0 && !loading) {
       fetch('/api/stations')
-        .then((res) => res.json())
+        .then(async (res) => {
+          if (res.status === 503) {
+            setDbDisconnected(true);
+            return null;
+          }
+          return res.json();
+        })
         .then((json) => {
-          if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          if (json && json.success && Array.isArray(json.data) && json.data.length > 0) {
             setStations(json.data);
             setSelectedStationId(json.data[0].id);
+          } else if (json && json.error?.code === 'UNAVAILABLE') {
+            setDbDisconnected(true);
           }
+        })
+        .catch(() => {
+          setDbDisconnected(true);
         });
     } else if (stations.length > 0 && !selectedStationId) {
       setSelectedStationId(stations[0].id);
@@ -64,6 +76,11 @@ export function AirtraceAirQuality({ stations: initialStations, loading }: AirQu
         </div>
 
         {/* 2-Column Split matching reference layout */}
+        {dbDisconnected && stations.length === 0 && (
+          <div role="status" className="mb-8 rounded-xl border border-[#3a6b4e] bg-[#143222] px-5 py-4 text-sm text-[#e4ece5]">
+            <strong>Database not connected.</strong> Monitoring stations are unavailable until Supabase is configured. Sign in via Demo mode on <a href="/login" className="underline text-[#d5e9a0]">/login</a> to explore the sample Mumbai dataset.
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           {/* Left Column: Station list */}
           <div className="lg:col-span-6 space-y-1">

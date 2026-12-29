@@ -3,7 +3,7 @@ import type { Incident, CaseStatus } from '@/lib/types';
 import { Badge } from '@/components/ui/Badge';
 import { StatusStepper } from './StatusStepper';
 import { formatDate } from '@/lib/format';
-import Link from 'next/link';
+import { safeHttpUrl } from '@/lib/safeUrl';
 
 function getStatusBadge(status: CaseStatus): { label: string; color: 'grey' | 'yellow' | 'green' | 'maroon' } {
   switch (status) {
@@ -25,11 +25,7 @@ export function CaseHeader({ incident }: { incident: Incident }) {
 
   return (
     <div className="space-y-4 pb-6 border-b border-border">
-      <div className="flex items-center gap-2 text-xs text-gray-500 font-medium">
-        <Link href="/" className="hover:text-dark-accent underline">
-          ← Back to map
-        </Link>
-        <span>/</span>
+      <div className="flex items-center gap-2 text-xs text-stone-600 font-medium">
         <span className="font-mono uppercase">{incident.id}</span>
       </div>
 
@@ -61,18 +57,22 @@ export function CaseHeader({ incident }: { incident: Incident }) {
           )}
         </div>
 
-        {incident.imageUrl && (
-          <div className="shrink-0">
-            <a href={incident.imageUrl} target="_blank" rel="noopener noreferrer">
-              <img
-                src={incident.imageUrl}
-                alt="Case Evidence"
-                className="h-28 w-28 rounded-xl object-cover border border-border shadow-sm hover:opacity-90 transition"
-              />
-            </a>
-            <span className="block text-[11px] text-gray-400 text-center mt-1">Evidence photo</span>
-          </div>
-        )}
+        {(() => {
+          const safeImg = safeHttpUrl(incident.imageUrl);
+          if (!safeImg) return null;
+          return (
+            <div className="shrink-0">
+              <a href={safeImg} target="_blank" rel="noopener noreferrer">
+                <img
+                  src={safeImg}
+                  alt="Case Evidence"
+                  className="h-28 w-28 rounded-xl object-cover border border-border shadow-sm hover:opacity-90 transition"
+                />
+              </a>
+              <span className="block text-[11px] text-stone-600 text-center mt-1">Evidence photo</span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Stepper */}

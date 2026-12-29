@@ -54,7 +54,7 @@ export function AirtraceReportFlow() {
                   Citizen
                 </h3>
                 <p className="text-sm text-[#b8c7b8]">
-                  Report smoke, dust, fumes or burning you have observed. Mobile OTP only, no account needed.
+                  Report smoke, dust, fumes or burning you have observed.
                 </p>
               </div>
               <span className="text-2xl group-hover:translate-x-1.5 transition-transform text-[#a3b899] group-hover:text-[#d5e9a0]">
@@ -72,7 +72,7 @@ export function AirtraceReportFlow() {
                   Industry / Factory Representative
                 </h3>
                 <p className="text-sm text-[#b8c7b8]">
-                  Submit emission monitoring data and corrective actions. One-time facility verification required.
+                  Submit emission monitoring observations and corrective context.
                 </p>
               </div>
               <span className="text-2xl group-hover:translate-x-1.5 transition-transform text-[#a3b899] group-hover:text-[#d5e9a0]">
@@ -81,8 +81,8 @@ export function AirtraceReportFlow() {
             </div>
 
             {/* Officer option */}
-            <div
-              onClick={() => setRole('officer')}
+            <Link
+              href="/login"
               className="py-6 flex items-center justify-between text-left group hover:text-[#d5e9a0] transition-colors cursor-pointer"
             >
               <div className="space-y-1 pr-4">
@@ -90,13 +90,13 @@ export function AirtraceReportFlow() {
                   Environmental Authority / Officer
                 </h3>
                 <p className="text-sm text-[#b8c7b8]">
-                  Record inspections and follow-up actions. Verified official access required.
+                  Sign in to review cases, run screenings, and record inspections.
                 </p>
               </div>
               <span className="text-2xl group-hover:translate-x-1.5 transition-transform text-[#a3b899] group-hover:text-[#d5e9a0]">
                 →
               </span>
-            </div>
+            </Link>
           </div>
         )}
 
@@ -118,9 +118,6 @@ export function AirtraceReportFlow() {
                   {role} Submission Portal
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#214c33] text-[#d5e9a0] border border-[#2f6847]">
-                Authenticated Workflow
-              </span>
             </div>
 
             {/* Embed existing real ReportForm with all Cloudinary & Geoapify logic */}

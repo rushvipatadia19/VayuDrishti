@@ -56,7 +56,7 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
 export function ReportForm({ stations: initialStations }: ReportFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, accessToken } = useAuth();
+  const { user, accessToken, isDemoSession } = useAuth();
 
   const preselectedStationId = searchParams.get('stationId') || '';
 
@@ -219,7 +219,9 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
       // Attach private photo AFTER case creation (only for signed-in users with storage configured)
       let uploadWarning: string | null = null;
       if (selectedFile) {
-        if (!user || !accessToken) {
+        if (isDemoSession) {
+          uploadWarning = 'Photo upload is not available in demo mode.';
+        } else if (!user || !accessToken) {
           uploadWarning =
             'Your report was saved without the attachment. Sign in to attach private evidence files to a case.';
         } else {
@@ -566,7 +568,13 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
           <span className="block text-xs font-semibold text-[#103C32] uppercase tracking-wider mb-1.5">
             4. Photo Evidence (optional)
           </span>
-          <PhotoUpload onFileSelected={setSelectedFile} disabled={submitting} />
+          {isDemoSession ? (
+            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#5B7066]">
+              Photo upload is not available in demo mode
+            </div>
+          ) : (
+            <PhotoUpload onFileSelected={setSelectedFile} disabled={submitting} />
+          )}
         </div>
 
         <div className="pt-3 border-t border-[#E9EFEA] flex items-center justify-between gap-3">

@@ -7,10 +7,12 @@ export function AnalysisPanel({
   analysis,
   onAnalyze,
   analyzing,
+  readOnly = false,
 }: {
   analysis: Analysis | null;
   onAnalyze: () => void;
   analyzing: boolean;
+  readOnly?: boolean;
 }) {
   return (
     <Card className="p-6 space-y-6">
@@ -18,44 +20,48 @@ export function AnalysisPanel({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-lg font-bold text-gray-900">
-              Regulatory Compliance Screening
+              {readOnly ? 'Screening Summary' : 'Regulatory Compliance Screening'}
             </h3>
             {analysis && (
               <Badge
-                label={analysis.cacheHit ? '⚡ Instant (Pre-cached)' : '✨ Newly Screened'}
+                label={analysis.cacheHit ? 'Cached' : 'Screened'}
                 color="green"
               />
             )}
           </div>
           <p className="text-xs text-gray-500 mt-0.5">
-            Automated statutory threshold comparison & regulatory clause citations.
+            {readOnly
+              ? 'Plain-language findings generated to support review. Automated checks are not official decisions.'
+              : 'Automated statutory threshold comparison & regulatory clause citations.'}
           </p>
         </div>
 
-        <button
-          onClick={onAnalyze}
-          disabled={analyzing}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-hover transition disabled:opacity-50"
-        >
-          {analyzing ? (
-            <>
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              <span>Analyzing case...</span>
-            </>
-          ) : (
-            <>
-              <span>⚡</span>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={onAnalyze}
+            disabled={analyzing}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary-hover transition disabled:opacity-50"
+          >
+            {analyzing ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span>Analyzing case...</span>
+              </>
+            ) : (
               <span>{analysis ? 'Re-analyze this case' : 'Analyze this case'}</span>
-            </>
-          )}
-        </button>
+            )}
+          </button>
+        )}
       </div>
 
       {!analysis ? (
         <div className="py-8 text-center text-gray-500">
-          <p className="font-semibold text-gray-700">No analysis generated yet</p>
-          <p className="text-xs text-gray-400 mt-1 max-w-md mx-auto">
-            Click &quot;Analyze this case&quot; to compute statistical z-scores, evaluate CPCB NAAQS limits, and produce official regulatory reasoning.
+          <p className="font-semibold text-gray-700">No screening generated yet</p>
+          <p className="text-xs text-stone-600 mt-1 max-w-md mx-auto">
+            {readOnly
+              ? 'An environmental officer has not run automated screening on this report yet.'
+              : 'Click "Analyze this case" to compute statistical z-scores, evaluate CPCB NAAQS limits, and produce official regulatory reasoning.'}
           </p>
         </div>
       ) : (
@@ -83,12 +89,13 @@ export function AnalysisPanel({
           {/* Next Steps */}
           <div>
             <h4 className="text-xs font-mono font-semibold uppercase tracking-wider text-gray-500 mb-2">
-              Recommended Administrative Action
+              {readOnly ? 'What happens next' : 'Recommended Administrative Action'}
             </h4>
             <div className="flex items-start gap-3 bg-tint/60 p-4 rounded-xl border border-green-200 text-dark-accent">
-              <span className="text-base">📋</span>
               <p className="text-sm font-medium leading-relaxed">
-                {analysis.nextStep}
+                {readOnly
+                  ? 'A designated officer will review this screening alongside field observations before taking action.'
+                  : analysis.nextStep}
               </p>
             </div>
           </div>
@@ -109,7 +116,7 @@ export function AnalysisPanel({
 
           {/* Mandatory Disclaimer */}
           <div className="pt-2 border-t border-border">
-            <p className="text-xs text-gray-400 italic">
+            <p className="text-xs text-stone-600 italic">
               Note: AI-assisted screening, not an official regulatory decision. Findings must be verified by designated pollution control officers.
             </p>
           </div>

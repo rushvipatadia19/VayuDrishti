@@ -5,6 +5,7 @@ import { IncidentResearch, ResearchSource, SimilarIncidentCase, ActionPlanRecomm
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { formatDateTime } from '@/lib/format';
+import { safeHttpUrl } from '@/lib/safeUrl';
 import { useAuth } from '@/lib/AuthContext';
 
 interface IncidentResearchPanelProps {
@@ -371,14 +372,20 @@ export function IncidentResearchPanel({
                       <span className="font-mono font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300">
                         [{s.id}]
                       </span>
-                      <a
-                        href={s.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-emerald-900 hover:underline hover:text-emerald-700"
-                      >
-                        {s.title} ↗
-                      </a>
+                      {(() => {
+                        const safeHref = safeHttpUrl(s.url);
+                        if (!safeHref) return <span className="font-semibold text-emerald-900">{s.title}</span>;
+                        return (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-emerald-900 hover:underline hover:text-emerald-700"
+                          >
+                            {s.title} ↗
+                          </a>
+                        );
+                      })()}
                     </div>
                     {renderSourceTypeBadge(s.sourceType)}
                   </div>

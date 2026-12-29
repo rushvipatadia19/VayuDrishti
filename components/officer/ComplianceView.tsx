@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import type { Incident, IncidentCategory } from '@/lib/types';
 import { STANDARDS_REGISTRY, type RegulatoryStandard } from '@/lib/standards';
 import { api } from '@/lib/api';
+import { safeHttpUrl } from '@/lib/safeUrl';
 
 type CatFilter = 'all' | IncidentCategory;
 
@@ -62,14 +63,14 @@ export function ComplianceView() {
         <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
           Versioned Regulatory Registry
         </div>
-        <h1 className="text-3xl font-serif text-[#103C32] mt-0.5">Compliance Library</h1>
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Compliance Library</h1>
         <p className="text-sm text-[#5B7066]">
           Primary Indian standards referenced in screening checks. Automated comparisons support human review and are not official legal rulings.
         </p>
       </div>
 
       {/* Filters */}
-      <div className="rounded-[20px] bg-white border border-[#DCE7DF] p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+      <div className="rounded-xl bg-white border border-[#DCE7DF] p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
         <div role="tablist" aria-label="Filter standards by category" className="flex flex-wrap gap-1.5">
           {(['all', 'air', 'waste', 'noise', 'water'] as CatFilter[]).map((cat) => (
             <button
@@ -124,7 +125,7 @@ export function ComplianceView() {
                   type="button"
                   onClick={() => setSelectedId(std.id)}
                   aria-pressed={active}
-                  className={`text-left rounded-[20px] p-5 border transition space-y-2.5 ${
+                  className={`text-left rounded-xl p-5 border transition space-y-2.5 ${
                     active
                       ? 'bg-[#103C32] text-white border-[#103C32] shadow-sm'
                       : 'bg-white text-[#103C32] border-[#DCE7DF] hover:border-[#087C68]'
@@ -172,7 +173,7 @@ export function ComplianceView() {
               </p>
 
               <a
-                href={selected.sourceUrl}
+                href={safeHttpUrl(selected.sourceUrl) || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block w-full text-center px-4 py-2.5 rounded-full bg-[#103C32] hover:bg-[#0c2f27] text-white text-xs font-semibold transition"

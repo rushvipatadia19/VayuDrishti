@@ -10,6 +10,7 @@ import type {
   EventVisibility,
   Incident,
   IncidentCategory,
+  IncidentResearch,
   NotificationItem,
   OfficerQueueCounts,
   Pollutant,
@@ -18,7 +19,7 @@ import type {
   StationSummary,
 } from '@/lib/types';
 import { pm25ToAqi } from '@/lib/aqi';
-import { assessIncidentPriority, compareByPriority } from '@/lib/priority';
+import { assessIncidentPriority, compareByPriority, getIstDateString } from '@/lib/priority';
 import {
   DEMO_EXTRA_STAFF,
   DEMO_OFFICER_ACCOUNT,
@@ -150,13 +151,14 @@ export function demoListOfficerQueue(params: {
   tab: 'all' | 'active' | 'needs_action' | 'overdue' | 'monitoring' | 'closed';
   category: 'all' | IncidentCategory;
   assigned: 'all' | 'me' | 'unassigned';
+  stationId?: string;
   sort: 'priority' | 'newest';
   q: string;
   page: number;
   pageSize: number;
 }) {
   const ws = getDemoWorkspace();
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getIstDateString();
 
   const enriched = ws.incidents.map((inc) => {
     const incTasks = ws.tasks.filter((t) => t.incidentId === inc.id);
@@ -191,6 +193,7 @@ export function demoListOfficerQueue(params: {
     if (params.category !== 'all' && inc.category !== params.category) return false;
     if (params.assigned === 'me' && inc.assignedOfficerId !== params.viewerId) return false;
     if (params.assigned === 'unassigned' && inc.assignedOfficerId) return false;
+    if (params.stationId && inc.stationId !== params.stationId) return false;
     if (needle) {
       const hay = [inc.id, inc.title, inc.locationName, inc.assignedOfficerName ?? 'unassigned', inc.category]
         .join(' ')
@@ -227,7 +230,8 @@ export function demoGetIncident(id: string) {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const analysis = ws.analyses.find((a) => a.incidentId === id) || null;
   const tasks = ws.tasks.filter((t) => t.incidentId === id);
-  return { incident: inc, events, analysis, tasks };
+  const measurements = (ws.measurements || []).filter((m) => m.incidentId === id);
+  return { incident: inc, events, analysis, tasks, measurements };
 }
 
 export function demoCreateIncident(input: {
@@ -604,4 +608,75 @@ export function demoSaveAnalysis(analysis: Analysis): Analysis {
   });
   persistWorkspace(ws);
   return analysis;
+}
+
+export function demoGetLatestResearch(incidentId: string): IncidentResearch | null {
+  const ws = getDemoWorkspace();
+  const list = ws.research ?? [];
+  return list.find((r) => r.incidentId === incidentId) ?? null;
+}
+
+export function demoBuildAndSaveSampleResearch(incident: Incident, fingerprint: string): IncidentResearch {
+  const ws = getDemoWorkspace();
+  const now = new Date().toISOString();
+  const pollutantLabel = incident.pollutant ?? incident.category.toUpperCase();
+  const sample: IncidentResearch = {
+    id: `demo-res-${randomUUID().slice(0, 8)}`,
+    incidentId: incident.id,
+    fingerprint,
+    createdAt: now,
+    summary: `[SAMPLE DEMO RESEARCH] Placeholder synthesis for "${incident.title}" (${incident.locationName}, ${pollutantLabel}). No live Tavily web search or OpenRouter credits were used in demo mode.`,
+    similarIncidents: [
+      {
+        title: `Sample ${pollutantLabel} compliance review (${incident.locationName} zone)`,
+        location: incident.locationName,
+        timePeriod: 'Sample historical reference',
+        pollutant: pollutantLabel,
+        conditions: 'Elevated localized reading flagged during routine screening',
+        authorityInvolved: 'State Pollution Control Board (sample reference)',
+        documentedResponse: 'Field verification, site log review, and follow-up monitoring note.',
+        reportedOutcome: 'Outcome illustrative only — not a live external record.',
+        relevance: 'Demonstrates how grounded precedent comparisons appear for officers.',
+        limitations: 'Synthetic demo example; does not cite an external public order or case.',
+        citationIds: ['S1'],
+      },
+    ],
+    recommendedActions: [
+      {
+        priority: 'High',
+        action: 'Verify field conditions and confirm instrument calibration before escalation.',
+        why: 'Separates localized transient events from sustained exceedances.',
+        incidentEvidence: `Incident status: ${incident.status}; reported value: ${incident.reportedValue ?? 'not provided'}.`,
+        historicalOrGuidanceEvidence: 'Sample guidance aligned with standard screening checklists.',
+        citationIds: ['S1'],
+        suggestedRole: 'Field Inspection Officer',
+        preconditionsAndLimitations: 'Sample demo recommendation — verify against applicable local rules.',
+        verificationStep: 'Document a follow-up reading or photographic inspection note on the case timeline.',
+      },
+    ],
+    sources: [
+      {
+        id: 'S1',
+        title: 'CPCB National Ambient Air Quality Standards (Sample Demo Reference)',
+        url: 'https://cpcb.nic.in/',
+        publisher: 'Central Pollution Control Board (sample placeholder)',
+        domain: 'cpcb.nic.in',
+        publishedAt: null,
+        retrievedAt: now,
+        relevantExcerpt:
+          'Demo mode returns this clearly labelled sample placeholder instead of executing live Tavily web searches or spending OpenRouter tokens.',
+        sourceType: 'official',
+        verificationStatus: 'Sample demo placeholder (no live search performed)',
+      },
+    ],
+    limitations: [
+      'SAMPLE DEMO RESEARCH: No live Tavily or OpenRouter API calls were made.',
+      'Stored only in the isolated local demo workspace (.demo-store).',
+      'Recommendations support human review and are not official regulatory decisions.',
+    ],
+  };
+
+  ws.research = [sample, ...(ws.research ?? []).filter((r) => r.incidentId !== incident.id)];
+  persistWorkspace(ws);
+  return sample;
 }

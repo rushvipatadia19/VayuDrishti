@@ -7,6 +7,7 @@ import type {
   Analysis,
   CaseEvent,
   CaseEvidence,
+  CaseMeasurement,
   CorrectiveAction,
   Incident,
   IncidentResearch,
@@ -33,6 +34,7 @@ type CasePayload =
       analysis: Analysis | null;
       research: IncidentResearch | null;
       readings: Reading[];
+      measurements?: CaseMeasurement[];
       tasks: CorrectiveAction[];
       tasksSchemaReady: boolean;
       evidence: CaseEvidence[];
@@ -156,6 +158,7 @@ export default function CasePage() {
       initialAnalysis={payload.analysis}
       initialResearch={payload.research}
       readings={payload.readings}
+      measurements={payload.measurements || []}
       initialTasks={payload.tasks}
       tasksSchemaReady={payload.tasksSchemaReady}
       initialEvidence={payload.evidence}

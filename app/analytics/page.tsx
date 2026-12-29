@@ -1,64 +1,80 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
 import { ErrorBanner } from '@/components/ui/ErrorBanner';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { MiniReadingsChart } from '@/components/dashboard/MiniReadingsChart';
 import { AqiLegend } from '@/components/dashboard/AqiLegend';
 import { getBand } from '@/lib/aqi';
 import type { PublicIncidentSummary, StationSummary } from '@/lib/types';
 
-export default function AnalyticsPage() {
+function AnalyticsPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const urlStationId = searchParams.get('stationId') || '';
+  const urlPollutant: 'PM2.5' | 'PM10' = searchParams.get('pollutant') === 'PM10' ? 'PM10' : 'PM2.5';
+  const urlState = searchParams.get('state') || 'ALL';
+
   const [stations, setStations] = useState<StationSummary[]>([]);
   const [incidents, setIncidents] = useState<PublicIncidentSummary[]>([]);
-  const [selectedStationId, setSelectedStationId] = useState<string>('');
-  const [stateFilter, setStateFilter] = useState<string>('ALL');
+  const [selectedStationId, setSelectedStationId] = useState<string>(urlStationId);
+  const [pollutant, setPollutant] = useState<'PM2.5' | 'PM10'>(urlPollutant);
+  const [stateFilter, setStateFilter] = useState<string>(urlState);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const [stRes, incRes] = await Promise.all([
-          fetch('/api/stations'),
-          fetch('/api/incidents'),
-        ]);
+  const load = () => {
+    setLoading(true);
+    setError(null);
+    Promise.all([fetch('/api/stations'), fetch('/api/incidents')])
+      .then(async ([stRes, incRes]) => {
         if (!stRes.ok || !incRes.ok) {
-          if (active) setError('Failed to load analytics data from the server.');
-          return;
+          throw new Error('Failed to load analytics data from the server.');
         }
         const stJson = await stRes.json();
         const incJson = await incRes.json();
-        if (!active) return;
-
         if (!stJson?.success || !Array.isArray(stJson.data) || !incJson?.success || !Array.isArray(incJson.data)) {
-          setError('Received an unexpected response format from analytics endpoints.');
-          return;
+          throw new Error('Received an unexpected response format from analytics endpoints.');
         }
-
         const loadedStations: StationSummary[] = stJson.data;
-        const loadedIncidents: PublicIncidentSummary[] = incJson.data;
         setStations(loadedStations);
-        setIncidents(loadedIncidents);
+        setIncidents(incJson.data as PublicIncidentSummary[]);
         if (loadedStations.length > 0) {
-          setSelectedStationId((prev) => prev || loadedStations[0].id);
+          const validUrl = urlStationId && loadedStations.some((s) => s.id === urlStationId);
+          setSelectedStationId(validUrl ? urlStationId : loadedStations[0].id);
         }
-      } catch {
-        if (active) setError('Failed to load analytics data. Please try again.');
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
+      })
+      .catch((err) => setError((err as Error).message || 'Failed to load analytics data.'))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
     load();
-    return () => {
-      active = false;
-    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    setPollutant(urlPollutant);
+    setStateFilter(urlState);
+    if (urlStationId && stations.some((s) => s.id === urlStationId)) {
+      setSelectedStationId(urlStationId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlStationId, urlPollutant, urlState]);
+
+  const syncUrl = (nextState: string, nextStation: string, nextPollutant: 'PM2.5' | 'PM10') => {
+    const sp = new URLSearchParams();
+    if (nextState !== 'ALL') sp.set('state', nextState);
+    if (nextStation) sp.set('stationId', nextStation);
+    if (nextPollutant !== 'PM2.5') sp.set('pollutant', nextPollutant);
+    const qs = sp.toString();
+    router.replace(qs ? `/analytics?${qs}` : '/analytics', { scroll: false });
+  };
 
   const states = useMemo(
     () => Array.from(new Set(stations.map((s) => s.state).filter(Boolean))).sort(),
@@ -95,23 +111,34 @@ export default function AnalyticsPage() {
       : null;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#162D24]">Environmental Analytics</h1>
-          <p className="text-sm text-[#50665C] mt-1">
-            Station AQI trends, regional coverage, and incident resolution metrics.
+          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+            Historical Baseline &amp; Summary Sample
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">Environmental Analytics</h1>
+          <p className="text-sm text-[#5B7066]">
+            Station PM2.5/PM10 sub-index trends and recent public report counts. State filter applies to stations only.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="analytics-state-filter" className="text-xs font-medium text-[#50665C]">
+          <label htmlFor="analytics-state-filter" className="text-xs font-medium text-[#5B7066]">
             State:
           </label>
           <select
             id="analytics-state-filter"
             value={stateFilter}
-            onChange={(e) => setStateFilter(e.target.value)}
-            className="text-sm border border-[#DDE7DF] rounded-lg px-3 py-1.5 bg-white text-[#162D24]"
+            onChange={(e) => {
+              const nextState = e.target.value;
+              setStateFilter(nextState);
+              const nextStn =
+                nextState === 'ALL'
+                  ? selectedStationId
+                  : stations.find((s) => s.state === nextState)?.id || '';
+              syncUrl(nextState, nextStn, pollutant);
+            }}
+            className="text-xs border border-[#DCE7DF] rounded-xl px-3 py-1.5 bg-white text-[#103C32]"
           >
             <option value="ALL">All States ({stations.length})</option>
             {states.map((st) => (
@@ -123,10 +150,10 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} />}
+      {error && <ErrorBanner message={error} onRetry={load} />}
 
       {loading ? (
-        <Card className="p-6 text-sm text-[#50665C]">Loading analytics...</Card>
+        <Skeleton className="h-64 w-full rounded-2xl" />
       ) : filteredStations.length === 0 && incidents.length === 0 ? (
         <EmptyState
           title="No analytics data available"
@@ -134,90 +161,130 @@ export default function AnalyticsPage() {
         />
       ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <Card className="p-4">
-              <div className="text-xs text-[#50665C] uppercase font-semibold">Stations</div>
-              <div className="text-2xl font-bold text-[#162D24] mt-1">{filteredStations.length}</div>
+              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">Stations ({stateFilter === 'ALL' ? 'All' : stateFilter})</div>
+              <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">{filteredStations.length}</div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-[#50665C] uppercase font-semibold">Mean AQI</div>
-              <div className="text-2xl font-bold text-[#162D24] mt-1">
+              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">Mean PM2.5 sub-index</div>
+              <div className="text-xl font-bold text-[#103C32] mt-1">
                 {avgAqi !== null ? `${avgAqi} (${getBand(avgAqi).label})` : 'N/A'}
               </div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-[#50665C] uppercase font-semibold">
-                Open / Review (All Regions)
+              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">
+                Sample Open / Review
               </div>
-              <div className="text-2xl font-bold text-[#162D24] mt-1">
+              <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">
                 {statusCounts.open + statusCounts.under_review}
               </div>
+              <div className="text-[10px] text-[#7A8F86]">From {incidents.length} recent public records</div>
             </Card>
             <Card className="p-4">
-              <div className="text-xs text-[#50665C] uppercase font-semibold">
-                Actioned / Closed (All Regions)
+              <div className="text-[11px] text-[#5B7066] uppercase font-semibold">
+                Sample Actioned / Closed
               </div>
-              <div className="text-2xl font-bold text-[#162D24] mt-1">
+              <div className="text-2xl font-bold text-[#103C32] mt-1 tabular-nums">
                 {statusCounts.action_taken + statusCounts.closed}
               </div>
+              <div className="text-[10px] text-[#7A8F86]">From {incidents.length} recent public records</div>
             </Card>
           </div>
 
           <Card className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-[#162D24]">Station PM2.5 Trend</h2>
-              {filteredStations.length > 0 && (
-                <select
-                  value={selectedStationId}
-                  onChange={(e) => setSelectedStationId(e.target.value)}
-                  className="text-sm border border-[#DDE7DF] rounded-lg px-3 py-1.5 bg-white text-[#162D24]"
-                >
-                  {filteredStations.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.city})
-                    </option>
+              <h2 className="text-base font-semibold text-[#103C32]">Station {pollutant} Trend</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-full bg-[#F3F7F4] p-0.5 border border-[#DCE7DF]" role="group" aria-label="Select pollutant">
+                  {(['PM2.5', 'PM10'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={pollutant === m}
+                      onClick={() => {
+                        setPollutant(m);
+                        syncUrl(stateFilter, selectedStationId, m);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
+                        pollutant === m ? 'bg-[#103C32] text-white' : 'text-[#4F665B]'
+                      }`}
+                    >
+                      {m}
+                    </button>
                   ))}
-                </select>
-              )}
+                </div>
+                {filteredStations.length > 0 && (
+                  <select
+                    aria-label="Select monitoring station"
+                    value={selectedStationId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedStationId(nextId);
+                      syncUrl(stateFilter, nextId, pollutant);
+                    }}
+                    className="text-xs border border-[#DCE7DF] rounded-xl px-3 py-1.5 bg-white text-[#103C32]"
+                  >
+                    {filteredStations.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.city})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
             {selectedStationId ? (
-              <MiniReadingsChart stationId={selectedStationId} pollutant="PM2.5" />
+              <MiniReadingsChart stationId={selectedStationId} pollutant={pollutant} />
             ) : (
-              <p className="text-sm text-[#50665C]">No stations available for the selected state.</p>
+              <p className="text-sm text-[#5B7066]">No stations available for the selected state.</p>
             )}
             <AqiLegend />
           </Card>
 
-          <Card className="p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold text-[#162D24]">
-                All-Region Community Report Counts
-              </h2>
-              <Link href="/cases" className="text-xs font-semibold text-[#166534] hover:underline">
-                View all cases →
+          <Card className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#103C32]">
+                  Recent Public Report Sample ({incidents.length} records)
+                </h2>
+                <p className="text-[11px] text-[#6B8076]">
+                  Independent of the state selector above; capped to the latest public summaries returned by <code>/api/incidents</code>.
+                </p>
+              </div>
+              <Link href="/updates?tab=community" className="text-xs font-semibold text-[#087C68] hover:underline">
+                View community list →
               </Link>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-              <div className="p-3 rounded-lg bg-[#F4F8F5]">
-                <div className="text-xs text-[#50665C]">Open</div>
-                <div className="text-lg font-bold text-[#162D24]">{statusCounts.open}</div>
+              <div className="p-3 rounded-xl bg-[#F4F8F5]">
+                <div className="text-xs text-[#5B7066]">Open</div>
+                <div className="text-lg font-bold text-[#103C32] tabular-nums">{statusCounts.open}</div>
               </div>
-              <div className="p-3 rounded-lg bg-[#F4F8F5]">
-                <div className="text-xs text-[#50665C]">Under Review</div>
-                <div className="text-lg font-bold text-[#162D24]">{statusCounts.under_review}</div>
+              <div className="p-3 rounded-xl bg-[#F4F8F5]">
+                <div className="text-xs text-[#5B7066]">Under review</div>
+                <div className="text-lg font-bold text-[#103C32] tabular-nums">{statusCounts.under_review}</div>
               </div>
-              <div className="p-3 rounded-lg bg-[#F4F8F5]">
-                <div className="text-xs text-[#50665C]">Action Taken</div>
-                <div className="text-lg font-bold text-[#162D24]">{statusCounts.action_taken}</div>
+              <div className="p-3 rounded-xl bg-[#F4F8F5]">
+                <div className="text-xs text-[#5B7066]">Action taken</div>
+                <div className="text-lg font-bold text-[#103C32] tabular-nums">{statusCounts.action_taken}</div>
               </div>
-              <div className="p-3 rounded-lg bg-[#F4F8F5]">
-                <div className="text-xs text-[#50665C]">Closed</div>
-                <div className="text-lg font-bold text-[#162D24]">{statusCounts.closed}</div>
+              <div className="p-3 rounded-xl bg-[#F4F8F5]">
+                <div className="text-xs text-[#5B7066]">Closed</div>
+                <div className="text-lg font-bold text-[#103C32] tabular-nums">{statusCounts.closed}</div>
               </div>
             </div>
           </Card>
         </>
       )}
     </div>
+  );
+}
+
+export default function AnalyticsPage() {
+  return (
+    <Suspense fallback={<Skeleton className="h-64 w-full rounded-2xl" />}>
+      <AnalyticsPageInner />
+    </Suspense>
   );
 }

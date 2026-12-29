@@ -1,32 +1,39 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
-import { DashboardView } from '@/components/dashboard/DashboardView';
-import { OfficerOverview } from '@/components/officer/OfficerOverview';
-import { AirtraceHomeView } from '@/components/airtrace/AirtraceHomeView';
 
+const PageFallback = () => (
+  <div className="min-h-screen bg-[#04251f] flex items-center justify-center">
+    <div className="w-8 h-8 rounded-full border-2 border-[#B0EFD1] border-t-transparent animate-spin" />
+  </div>
+);
+
+const AirtraceHomeView = dynamic(
+  () => import('@/components/airtrace/AirtraceHomeView').then((mod) => ({ default: mod.AirtraceHomeView })),
+  { loading: PageFallback }
+);
+
+/**
+ * Root route (/):
+ * - Signed-out public visitors see the animated photorealistic landing page.
+ * - Signed-in users redirect cleanly to /overview (single authoritative dashboard route).
+ */
 export default function HomePage() {
-  const { user, role, authState, loading } = useAuth();
+  const router = useRouter();
+  const { user, authState, loading } = useAuth();
 
-  if (loading || (user && authState === 'checking')) {
-    return (
-      <div className="min-h-screen bg-[#04251f] flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-[#B0EFD1] border-t-transparent animate-spin" />
-      </div>
-    );
+  useEffect(() => {
+    if (!loading && user && authState !== 'checking') {
+      router.replace('/overview');
+    }
+  }, [loading, user, authState, router]);
+
+  if (loading || (user && authState === 'checking') || user) {
+    return <PageFallback />;
   }
 
-  // Signed-in verified officers/admins see the EcoSignal-adapted OfficerOverview
-  if (user && authState === 'verified' && (role === 'officer' || role === 'admin')) {
-    return <OfficerOverview />;
-  }
-
-  // Signed-in residents (or verification-error safe fallback) see the resident DashboardView
-  if (user) {
-    return <DashboardView />;
-  }
-
-  // Signed-out public visitors see the animated photorealistic VayuDrishti landing page
   return <AirtraceHomeView />;
 }

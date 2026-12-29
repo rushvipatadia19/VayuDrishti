@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   Analysis,
   CaseEvent,
   CaseMeasurement,
@@ -6,6 +6,7 @@
   CorrectiveAction,
   Incident,
   IncidentCategory,
+  IncidentResearch,
   NotificationItem,
   Pollutant,
   Station,
@@ -21,7 +22,7 @@ export interface DemoReading {
   stationId: string;
   domain: 'air' | 'water' | 'noise';
   metric: string; // 'PM2.5' | 'PM10' | 'Turbidity' | 'pH' | 'Sound Level'
-  unit: string; // 'Âµg/mÂ³' | 'NTU' | 'pH' | 'dB(A)'
+  unit: string; // 'µg/m³' | 'NTU' | 'pH' | 'dB(A)'
   value: number;
   measuredAt: string;
   averagingPeriod: string;
@@ -39,6 +40,7 @@ export interface DemoWorkspace {
   analyses: Analysis[];
   tasks: CorrectiveAction[];
   notifications: (NotificationItem & { userId: string })[];
+  research?: IncidentResearch[];
 }
 
 /** Deterministic Mulberry32 PRNG for reproducible 90-day datasets */
@@ -55,9 +57,10 @@ function mulberry32(seed: number) {
 
 function isoDaysAgo(anchorMs: number, daysAgo: number, hourUtc = 6): string {
   const d = new Date(anchorMs);
-  d.setUTCDate(d.getUTCDate() - daysAgo);
+  d.setUTCDate(d.getUTCDate() - Math.floor(daysAgo));
   d.setUTCHours(hourUtc, 0, 0, 0);
-  return d.toISOString();
+  const clamped = Math.min(d.getTime(), anchorMs);
+  return new Date(clamped).toISOString();
 }
 
 function dateDaysOffset(anchorMs: number, offsetDays: number): string {
@@ -194,7 +197,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
           stationId: stn.id,
           domain: 'air',
           metric: 'PM2.5',
-          unit: 'Âµg/mÂ³',
+          unit: 'µg/m³',
           value: pm25,
           measuredAt: ts,
           averagingPeriod: '24h',
@@ -208,7 +211,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
           stationId: stn.id,
           domain: 'air',
           metric: 'PM10',
-          unit: 'Âµg/mÂ³',
+          unit: 'µg/m³',
           value: pm10,
           measuredAt: ts,
           averagingPeriod: '24h',
@@ -317,7 +320,7 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
     incidents.push({
       id,
       title: tpl.title,
-      description: `${tpl.desc} [Demo record â€” synthetic nationwide data.]`,
+      description: `${tpl.desc} [Demo record — synthetic nationwide data.]`,
       category: tpl.category,
       pollutant: tpl.category === 'air' ? (tpl.pollutant ?? null) : null,
       reportedValue: tpl.category === 'air' && tpl.val !== undefined ? tpl.val : null,
@@ -466,10 +469,10 @@ export function buildDemoWorkspace(nowIso?: string): DemoWorkspace {
     { caseIdx: 8, title: 'Review adjacent junction traffic log', status: 'completed', dueOffset: -2, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
     { caseIdx: 10, title: 'Confirm follow-up PM2.5 reading stability', status: 'completed', dueOffset: -3, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
     { caseIdx: 11, title: 'Archive site inspection notes', status: 'completed', dueOffset: -4, assigneeId: DEMO_EXTRA_STAFF[0].id, assigneeName: DEMO_EXTRA_STAFF[0].displayName },
-    { caseIdx: 15, title: 'Document foam extent near lake inlet grate', status: 'in_progress', dueOffset: 1, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
+    { caseIdx: 15, title: 'Document foam extent near lake inlet grate', status: 'completed', dueOffset: -2, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
     { caseIdx: 18, title: 'Inspect excavation silt trap installation', status: 'pending', dueOffset: 2, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
     { caseIdx: 19, title: 'Schedule repeat clarity check post rainfall', status: 'pending', dueOffset: 5, assigneeId: DEMO_EXTRA_STAFF[1].id, assigneeName: DEMO_EXTRA_STAFF[1].displayName },
-    { caseIdx: 25, title: 'Issue debris removal reminder to site supervisor', status: 'in_progress', dueOffset: 2, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
+    { caseIdx: 25, title: 'Issue debris removal reminder to site supervisor', status: 'completed', dueOffset: -1, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },
     { caseIdx: 26, title: 'Confirm missed collection pickup completion', status: 'completed', dueOffset: -2, assigneeId: DEMO_EXTRA_STAFF[0].id, assigneeName: DEMO_EXTRA_STAFF[0].displayName },
     { caseIdx: 27, title: 'Verify green waste segregation bin placement', status: 'pending', dueOffset: 6, assigneeId: DEMO_EXTRA_STAFF[1].id, assigneeName: DEMO_EXTRA_STAFF[1].displayName },
     { caseIdx: 31, title: 'Check night work permit window after 10 PM', status: 'in_progress', dueOffset: 1, assigneeId: DEMO_OFFICER_ACCOUNT.id, assigneeName: DEMO_OFFICER_ACCOUNT.name },

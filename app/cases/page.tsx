@@ -50,7 +50,7 @@ function ResidentReportsView() {
           <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Personal Case History
           </div>
-          <h1 className="text-3xl font-serif text-[#103C32] mt-0.5">My Reports</h1>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">My Reports</h1>
           <p className="text-sm text-[#5B7066]">
             Only complaints submitted under your verified account appear here.
           </p>

@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
     tab: sp.get('tab') ?? 'all',
     category: sp.get('category') ?? 'all',
     assigned: sp.get('assigned') ?? 'all',
+    stationId: sp.get('stationId') ?? undefined,
     sort: sp.get('sort') ?? 'priority',
     q: sp.get('q') ?? '',
     page: sp.get('page') ?? 1,
