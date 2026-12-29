@@ -342,7 +342,7 @@ export function demoUpdateIncident(
   const ws = getDemoWorkspace();
   const inc = ws.incidents.find((i) => i.id === id);
   if (!inc) return { error: 'Incident not found.', status: 404, code: 'NOT_FOUND' };
-  if (patch.expectedVersion && (inc.version ?? 1) !== patch.expectedVersion) {
+  if (patch.expectedVersion !== undefined && (inc.version ?? 1) !== patch.expectedVersion) {
     return { error: 'Case changed concurrently. Refresh and try again.', status: 409, code: 'CONFLICT' };
   }
 

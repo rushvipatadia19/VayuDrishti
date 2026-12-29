@@ -3,7 +3,8 @@ import { ok, fail } from '@/lib/response';
 import { getAdminSupabase } from '@/lib/supabase/server';
 import { getServerEnv } from '@/lib/env';
 import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
-import { getIncident } from '@/lib/db';
+import { DbError, getIncident } from '@/lib/db';
+import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,20 @@ export async function GET(
     return fail('Evidence record not found.', 404, 'NOT_FOUND');
   }
 
-  const caseData = await getIncident(ev.incident_id);
+  let caseData: Awaited<ReturnType<typeof getIncident>>;
+  try {
+    caseData = await getIncident(ev.incident_id);
+  } catch (err) {
+    if (err instanceof DbError) {
+      return fail(err.message, err.status, err.code);
+    }
+    logger.error('Failed to look up incident for evidence download', {
+      evidenceId: id,
+      incidentId: ev.incident_id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return fail('Failed to verify case.', 500, 'INTERNAL');
+  }
   if (!caseData) return fail('Case not found.', 404, 'NOT_FOUND');
 
   const canRead =

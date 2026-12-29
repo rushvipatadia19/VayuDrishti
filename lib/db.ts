@@ -1002,6 +1002,32 @@ export async function createEvent(
   return created;
 }
 
+export function mapPatchIncidentRpcError(err: { code?: string; message?: string }): DbError {
+  if (err.code === '40001') {
+    if (err.message?.includes('CASE_CLOSED')) {
+      return new DbError('Closed cases are locked and cannot be modified.', 'BAD_TRANSITION', 409);
+    }
+    return new DbError('Concurrent status conflict. Please refresh.', 'CONFLICT', 409);
+  }
+  if (err.code === 'P0001') {
+    if (err.message?.includes('VERSION_REQUIRED')) {
+      return new DbError('expectedVersion is required.', 'VALIDATION' as never, 400);
+    }
+    return new DbError(err.message || 'Invalid status transition.', 'BAD_TRANSITION', 409);
+  }
+  if (err.code === 'P0002') {
+    return new DbError('Incident not found.', 'NOT_FOUND', 404);
+  }
+  if (err.code === '42883' || err.code === 'PGRST202') {
+    return new DbError(
+      'Atomic patch procedure v2_patch_incident missing — run migration 005.',
+      'SCHEMA_MISSING',
+      503
+    );
+  }
+  return new DbError('Failed to update incident atomically.', 'INTERNAL', 500);
+}
+
 export async function updateIncidentFields(
   id: string,
   patch: {
@@ -1041,157 +1067,67 @@ export async function updateIncidentFields(
 
   let updatedIncident = current;
 
-  // Handle status change atomically
-  if (patch.status && patch.status !== current.status) {
-    if (!isAllowedTransition(current.status, patch.status)) {
-      throw new DbError(
-        `Invalid status transition from ${current.status} to ${patch.status}.`,
-        'BAD_TRANSITION',
-        409
-      );
-    }
+  const hasStatusChange = Boolean(patch.status && patch.status !== current.status);
+  const hasExtraPatch =
+    patch.assignedOfficerId !== undefined ||
+    patch.isUrgent !== undefined ||
+    patch.urgentReason !== undefined ||
+    patch.monitoringRequired !== undefined;
 
-    // Require completed corrective tasks, recorded action + resolution note before closing
-    if (patch.status === 'closed') {
-      const tasksCheck = await listCorrectiveActions(id);
-      const incompleteCount = tasksCheck.tasks.filter((t) => t.status !== 'completed').length;
-      if (incompleteCount > 0) {
-        throw new DbError(
-          `Complete all ${incompleteCount} pending corrective task(s) before closing this case.`,
-          'BAD_TRANSITION',
-          409
-        );
-      }
-      const hasAction = existing.events.some((e) => e.kind === 'action');
-      if (!hasAction) {
-        throw new DbError(
-          'At least one corrective action must be recorded before closing a case.',
-          'BAD_TRANSITION',
-          409
-        );
-      }
-      if (!patch.reason || patch.reason.trim().length < 3) {
-        throw new DbError(
-          'A brief resolution note is required when closing a case.',
-          'BAD_TRANSITION',
-          409
-        );
-      }
-    }
-
-    // Atomic RPC required (no silent downgrade to weaker non-atomic writes!)
-    const rpcRes = await db.rpc('v2_change_incident_status', {
-      p_id: id,
-      p_expected_status: current.status,
-      p_expected_version: patch.expectedVersion ?? null,
-      p_to: patch.status,
-      p_reason: patch.reason ?? '',
-      p_actor_id: actor.id,
-      p_actor_role: actor.role,
-    });
-
-    if (rpcRes.error) {
-      if (rpcRes.error.code === '40001') {
-        throw new DbError('Concurrent status conflict. Please refresh.', 'CONFLICT', 409);
-      }
-      if (rpcRes.error.code === 'P0001') {
-        throw new DbError(rpcRes.error.message, 'BAD_TRANSITION', 409);
-      }
-      if (rpcRes.error.code === '42883' || rpcRes.error.code === 'PGRST202') {
-        throw new DbError(
-          'Atomic status procedure v2_change_incident_status missing — run migrations 002 & 003.',
-          'SCHEMA_MISSING',
-          503
-        );
-      }
-      logger.error('v2_change_incident_status failed', { code: rpcRes.error.code });
-      throw new DbError('Failed to update status atomically.', 'INTERNAL', 500);
-    }
-
-    updatedIncident = normalizeIncidentRow(rpcRes.data as Record<string, unknown>);
-
-    if (current.reporterId) {
-      await createNotificationSafe({
-        userId: current.reporterId,
-        incidentId: id,
-        eventId: null,
-        kind: 'status_change',
-        message: `Case status updated to ${patch.status.replace('_', ' ')}`,
-      });
-    }
+  if (!hasStatusChange && !hasExtraPatch) {
+    return current;
   }
 
-  // Handle assignment / urgency / monitoring updates
-  const extraPatch: Record<string, unknown> = {};
-  if (patch.assignedOfficerId !== undefined) extraPatch.assigned_officer_id = patch.assignedOfficerId;
-  if (patch.isUrgent !== undefined) extraPatch.is_urgent = patch.isUrgent;
-  if (patch.urgentReason !== undefined) extraPatch.urgent_reason = patch.urgentReason;
-  if (patch.monitoringRequired !== undefined) extraPatch.monitoring_required = patch.monitoringRequired;
+  const rpcRes = await db.rpc('v2_patch_incident', {
+    p_id: id,
+    p_expected_status: current.status,
+    p_expected_version: patch.expectedVersion ?? null,
+    p_to: hasStatusChange ? patch.status : null,
+    p_reason: patch.reason ?? null,
+    p_set_assigned_officer: patch.assignedOfficerId !== undefined,
+    p_assigned_officer_id: patch.assignedOfficerId ?? null,
+    p_set_is_urgent: patch.isUrgent !== undefined,
+    p_is_urgent: patch.isUrgent ?? false,
+    p_set_urgent_reason: patch.urgentReason !== undefined,
+    p_set_monitoring_required: patch.monitoringRequired !== undefined,
+    p_urgent_reason: patch.urgentReason ?? null,
+    p_monitoring_required: patch.monitoringRequired ?? false,
+    p_actor_id: actor.id,
+    p_actor_role: actor.role,
+  });
 
-  if (Object.keys(extraPatch).length > 0) {
-    if (current.status === 'closed') {
-      throw new DbError('Closed cases are locked and cannot be modified.', 'BAD_TRANSITION', 409);
+  if (rpcRes.error) {
+    const mapped = mapPatchIncidentRpcError(rpcRes.error);
+    if (mapped.code === 'INTERNAL') {
+      logger.error('v2_patch_incident failed', { code: rpcRes.error.code });
     }
-    extraPatch.updated_at = new Date().toISOString();
-    const { data: extraData, error: extraErr } = await db
-      .from('incidents')
-      .update(extraPatch)
-      .eq('id', id)
-      .select('*')
-      .single();
+    throw mapped;
+  }
 
-    if (extraErr) {
-      if (isColumnMissingError(extraErr)) {
-        throw new DbError(
-          patch.status && patch.status !== current.status
-            ? 'Status updated, but assignment/urgency controls require SQL migration 002.'
-            : 'Assignment/urgency controls require SQL migration 002.',
-          'SCHEMA_MISSING',
-          503
-        );
-      }
-      throw new DbError(
-        patch.status && patch.status !== current.status
-          ? 'Status updated, but failed to update case assignment/flags.'
-          : 'Failed to update case assignment/flags.',
-        'INTERNAL',
-        500
-      );
-    }
+  updatedIncident = normalizeIncidentRow(rpcRes.data as Record<string, unknown>);
 
-    updatedIncident = normalizeIncidentRow(extraData as Record<string, unknown>);
+  if (hasStatusChange && patch.status && current.reporterId) {
+    await createNotificationSafe({
+      userId: current.reporterId,
+      incidentId: id,
+      eventId: null,
+      kind: 'status_change',
+      message: `Case status updated to ${patch.status.replace('_', ' ')}`,
+    });
+  }
 
-    if (patch.assignedOfficerId !== undefined && patch.assignedOfficerId !== current.assignedOfficerId) {
-      try {
-        await createEvent(id, {
-          kind: 'assignment',
-          text: patch.assignedOfficerId ? 'Case owner assigned' : 'Case unassigned',
-          visibility: 'internal',
-          actorId: actor.id,
-          actorRole: actor.role,
-        });
-      } catch (eventErr) {
-        logger.error('Assignment updated on incident, but failed to log case_events row', {
-          incidentId: id,
-          error: eventErr instanceof Error ? eventErr.message : String(eventErr),
-        });
-        throw new DbError(
-          'Case updated, but failed to record assignment audit event.',
-          'INTERNAL',
-          500
-        );
-      }
-
-      if (patch.assignedOfficerId) {
-        await createNotificationSafe({
-          userId: patch.assignedOfficerId,
-          incidentId: id,
-          eventId: null,
-          kind: 'assignment',
-          message: `You were assigned case: ${summarizeText(current.title, 80)}`,
-        });
-      }
-    }
+  if (
+    patch.assignedOfficerId !== undefined &&
+    patch.assignedOfficerId !== current.assignedOfficerId &&
+    patch.assignedOfficerId
+  ) {
+    await createNotificationSafe({
+      userId: patch.assignedOfficerId,
+      incidentId: id,
+      eventId: null,
+      kind: 'assignment',
+      message: `You were assigned case: ${summarizeText(current.title, 80)}`,
+    });
   }
 
   return updatedIncident;
