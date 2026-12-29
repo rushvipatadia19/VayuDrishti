@@ -312,7 +312,7 @@ function SidebarInner() {
       </Link>
 
       {/* Scrollable navigation groups */}
-      <div className="flex-1 overflow-y-auto space-y-5 pr-0.5 min-h-0">
+      <div className="sidebar-scroll flex-1 overflow-y-auto space-y-5 pr-1 min-h-0">
         <div>
           <div className="px-3.5 mb-2 text-[10px] font-semibold tracking-[0.14em] uppercase text-[#8FB5A6]">
             {isOfficerOrAdmin ? 'Operations' : 'Workspace'}
@@ -332,13 +332,17 @@ function SidebarInner() {
             </nav>
           )}
 
-          {/* Notifications Trigger */}
+          {/* Notifications Tab Link */}
           {user && (
-            <button
-              type="button"
-              onClick={() => setNotifOpen((v) => !v)}
-              aria-expanded={notifOpen}
-              className="mt-1 w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-[14px] font-medium text-[#DCEBE4] hover:bg-white/10 hover:text-white transition-colors"
+            <Link
+              href="/notifications"
+              onClick={onNavigate}
+              aria-current={pathname === '/notifications' ? 'page' : undefined}
+              className={`mt-1 w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-[14px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B0EFD1] ${
+                pathname === '/notifications'
+                  ? 'bg-[#B0EFD1] text-[#103C32] font-semibold'
+                  : 'text-[#DCEBE4] hover:bg-white/10 hover:text-white'
+              }`}
             >
               <Icon d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
               <span className="truncate flex-1 text-left">Notifications</span>
@@ -347,48 +351,10 @@ function SidebarInner() {
                   {unreadCount}
                 </span>
               )}
-            </button>
+            </Link>
           )}
         </div>
       </div>
-
-      {/* Inline Notification Popover */}
-      {notifOpen && (
-        <div className="mb-3 rounded-2xl bg-[#0b2a23] border border-white/15 p-3 max-h-52 overflow-y-auto space-y-2 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-white">Updates</span>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={markAllRead}
-                className="text-[11px] text-[#B0EFD1] hover:underline"
-              >
-                Mark all read
-              </button>
-            )}
-          </div>
-          {notifications.length === 0 ? (
-            <p className="text-[11px] text-[#A8C9BA]">No notifications yet.</p>
-          ) : (
-            notifications.slice(0, 6).map((n) => (
-              <Link
-                key={n.id}
-                href={`/cases/${encodeURIComponent(n.incidentId)}`}
-                onClick={() => {
-                  if (!n.read) void markOneRead(n.id);
-                  setNotifOpen(false);
-                  onNavigate?.();
-                }}
-                className={`block p-2 rounded-lg transition ${
-                  n.read ? 'bg-white/5 text-[#C6E2D6]' : 'bg-[#087C68]/40 text-white'
-                }`}
-              >
-                <div className="line-clamp-2">{n.message}</div>
-              </Link>
-            ))
-          )}
-        </div>
-      )}
 
       {/* Bottom account section */}
       <div className="pt-3 mt-2 border-t border-white/10 space-y-1 shrink-0">

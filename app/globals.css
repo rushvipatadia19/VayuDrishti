@@ -7,3 +7,22 @@ body {
   color: #103c32;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
+
+/* Blend sidebar scrollbar cleanly into the dark forest-green rail */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(176, 239, 209, 0.22) transparent;
+}
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(176, 239, 209, 0.2);
+  border-radius: 9999px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(176, 239, 209, 0.35);
+}
