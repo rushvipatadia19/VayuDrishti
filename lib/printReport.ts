@@ -260,11 +260,38 @@ export function buildPrintableCaseReportHtml(data: CasePdfData): string {
 
 export function openPrintableCaseReport(data: CasePdfData): void {
   const html = buildPrintableCaseReportHtml(data);
-  const win = window.open('', '_blank', 'noopener,noreferrer');
-  if (!win) {
-    throw new Error('Pop-up blocked. Please allow pop-ups to print or save this report as PDF.');
-  }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
+
+  // Use a hidden same-origin iframe instead of window.open so browsers never block it as a pop-up,
+  // while keeping native Unicode/Devanagari shaping when saving as PDF.
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+
+  const cleanup = () => {
+    window.setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 1000);
+  };
+
+  iframe.onload = () => {
+    try {
+      const win = iframe.contentWindow;
+      if (!win) {
+        cleanup();
+        return;
+      }
+      win.focus();
+      win.print();
+    } finally {
+      cleanup();
+    }
+  };
+
+  iframe.srcdoc = html;
+  document.body.appendChild(iframe);
 }

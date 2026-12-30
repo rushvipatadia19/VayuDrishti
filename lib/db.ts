@@ -413,41 +413,74 @@ export async function getReadings(
 // ---------------------------------------------------------------------------
 // INCIDENTS — NO silent memory / seed fallback!
 // ---------------------------------------------------------------------------
-async function loadStaffMap(): Promise<Map<string, string>> {
-  const db = getDbClient();
-  const map = new Map<string, string>();
-  if (!db) return map;
-  const { data } = await db
+async function loadStaffProfilesRaw(): Promise<StaffProfile[]> {
+  const db = getAdminSupabase() || getDbClient();
+  if (!db) throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
+
+  type RawStaffRow = {
+    id: string;
+    email?: string | null;
+    role: 'officer' | 'admin';
+    full_name?: string | null;
+    is_demo?: boolean | null;
+  };
+  let data: RawStaffRow[] = [];
+  let error: { code?: string; message?: string } | null = null;
+
+  const fullRes = await db
     .from('profiles')
-    .select('id, email, role')
-    .in('role', ['officer', 'admin']);
-  if (data) {
-    for (const row of data as { id: string; email?: string; role: string }[]) {
-      const label = row.email ? row.email.split('@')[0] : row.role;
-      map.set(row.id, label);
+    .select('id, email, role, full_name, is_demo')
+    .in('role', ['officer', 'admin'])
+    .order('email', { ascending: true });
+
+  if (!fullRes.error) {
+    data = (fullRes.data || []) as RawStaffRow[];
+  } else if (isColumnMissingError(fullRes.error)) {
+    const basicRes = await db
+      .from('profiles')
+      .select('id, email, role')
+      .in('role', ['officer', 'admin'])
+      .order('email', { ascending: true });
+    data = (basicRes.data || []) as RawStaffRow[];
+    error = basicRes.error;
+  } else {
+    error = fullRes.error;
+  }
+
+  if (error) {
+    logger.error('Failed to list staff profiles', { code: error.code });
+    throw new DbError('Failed to load enrolled officers.', 'INTERNAL', 500);
+  }
+
+  return data
+    .filter((r) => !r.is_demo)
+    .map((r) => {
+      const email = r.email || '';
+      const cleanName = r.full_name?.trim();
+      return {
+        id: r.id,
+        email,
+        role: r.role,
+        displayName: cleanName || (email ? email.split('@')[0] : r.role),
+      };
+    });
+}
+
+async function loadStaffMap(): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  try {
+    const staff = await loadStaffProfilesRaw();
+    for (const s of staff) {
+      map.set(s.id, s.displayName);
     }
+  } catch {
+    // Non-fatal fallback for case detail header labels
   }
   return map;
 }
 
 export async function listStaffProfiles(): Promise<StaffProfile[]> {
-  const db = getDbClient();
-  if (!db) throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
-  const { data, error } = await db
-    .from('profiles')
-    .select('id, email, role')
-    .in('role', ['officer', 'admin'])
-    .order('email', { ascending: true });
-  if (error) {
-    logger.error('Failed to list staff profiles', { code: error.code });
-    return [];
-  }
-  return ((data || []) as { id: string; email?: string; role: 'officer' | 'admin' }[]).map((r) => ({
-    id: r.id,
-    email: r.email || '',
-    role: r.role,
-    displayName: r.email ? r.email.split('@')[0] : r.role,
-  }));
+  return loadStaffProfilesRaw();
 }
 
 export async function listIncidentsRaw(): Promise<Incident[]> {
@@ -1075,7 +1108,7 @@ export async function updateIncidentFields(
   const rpcRes = await db.rpc('v2_patch_incident', {
     p_id: id,
     p_expected_status: current.status,
-    p_expected_version: patch.expectedVersion ?? null,
+    p_expected_version: patch.expectedVersion ?? current.version ?? 1,
     p_to: hasStatusChange ? patch.status : null,
     p_reason: patch.reason ?? null,
     p_set_assigned_officer: patch.assignedOfficerId !== undefined,
@@ -1322,7 +1355,135 @@ export async function updateCorrectiveAction(
     }).catch(() => null);
   }
 
+  if (
+    patch.assigneeId !== undefined &&
+    patch.assigneeId !== current.assigneeId &&
+    patch.assigneeId
+  ) {
+    await createNotificationSafe({
+      userId: patch.assigneeId,
+      incidentId: updated.incidentId,
+      eventId: null,
+      kind: 'task',
+      message: `Task assigned to you: ${summarizeText(updated.title, 100)}`,
+    });
+  }
+
   return updated;
+}
+
+export async function addResidentSiteData(
+  incidentId: string,
+  input: {
+    metric?: string | null;
+    value?: number | null;
+    unit?: string | null;
+    observedAt?: string | null;
+    note: string;
+  },
+  actor: { id: string; role: 'resident' | 'officer' | 'admin' }
+): Promise<{ event: CaseEvent; measurement: CaseMeasurement | null; updatedIncident: Incident }> {
+  const db = getAdminSupabase() || getDbClient();
+  if (!db) throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
+
+  const existing = await getIncident(incidentId);
+  if (!existing) throw new DbError('Incident not found.', 'NOT_FOUND', 404);
+  const inc = existing.incident;
+  if (inc.status === 'closed') {
+    throw new DbError('Cannot add new site data to a closed case.', 'BAD_TRANSITION', 409);
+  }
+
+  const isStaff = actor.role === 'officer' || actor.role === 'admin';
+  if (!isStaff && inc.reporterId !== actor.id) {
+    throw new DbError('Only the reporting resident or staff can add site data.', 'INTERNAL', 403);
+  }
+
+  const hasNumeric = input.value !== undefined && input.value !== null && Number.isFinite(input.value);
+  const metric = (input.metric || (inc.category === 'air' ? inc.pollutant || 'PM2.5' : inc.category)).trim();
+  const unit = (input.unit || (inc.category === 'air' ? 'µg/m³' : '')).trim();
+  const observedAt = input.observedAt || new Date().toISOString();
+
+  let measurement: CaseMeasurement | null = null;
+  if (hasNumeric) {
+    const verificationState = isStaff ? 'field_verified' : 'unverified';
+    const mRes = await db
+      .from('case_measurements')
+      .insert({
+        incident_id: incidentId,
+        metric,
+        value: input.value,
+        unit: unit || 'unit',
+        observed_at: observedAt,
+        source: isStaff ? 'field_officer' : 'resident_update',
+        averaging_period: 'spot',
+        context: input.note.slice(0, 140),
+        verification_state: verificationState,
+      })
+      .select('id, incident_id, metric, value, unit, observed_at, source, averaging_period, context, verification_state, created_at')
+      .maybeSingle();
+    if (!mRes.error && mRes.data) {
+      measurement = toCamel<CaseMeasurement>(mRes.data);
+    } else if (mRes.error && !isTableMissingError(mRes.error)) {
+      logger.warn('Failed to persist site measurement', { code: mRes.error.code });
+    }
+  }
+
+  // Update air reading fields on the incident so re-analysis directly reflects the new reading
+  let updatedIncident = inc;
+  if (hasNumeric && inc.category === 'air' && (metric === 'PM2.5' || metric === 'PM10')) {
+    const updRes = await db
+      .from('incidents')
+      .update({
+        pollutant: metric,
+        reported_value: input.value,
+        observed_at: observedAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', incidentId)
+      .select('*')
+      .maybeSingle();
+    if (!updRes.error && updRes.data) {
+      updatedIncident = normalizeIncidentRow(updRes.data as Record<string, unknown>);
+    }
+  }
+
+  const eventText = hasNumeric
+    ? `New site reading (${metric}: ${input.value}${unit ? ` ${unit}` : ''}) — ${input.note}`
+    : `New site data update — ${input.note}`;
+
+  const ev = await createEvent(incidentId, {
+    kind: 'note',
+    text: eventText,
+    visibility: 'resident',
+    actorId: actor.id,
+    actorRole: actor.role,
+  });
+
+  // Notify assigned officer (or all enrolled officers/admins when unassigned)
+  if (!isStaff) {
+    if (inc.assignedOfficerId) {
+      await createNotificationSafe({
+        userId: inc.assignedOfficerId,
+        incidentId,
+        eventId: ev.id,
+        kind: 'status_change',
+        message: `Resident added new site data on "${summarizeText(inc.title, 60)}" — ready to re-analyse.`,
+      });
+    } else {
+      const staff = await loadStaffProfilesRaw().catch(() => []);
+      for (const s of staff) {
+        await createNotificationSafe({
+          userId: s.id,
+          incidentId,
+          eventId: ev.id,
+          kind: 'status_change',
+          message: `New resident site data on unassigned case "${summarizeText(inc.title, 60)}" — ready to review & re-analyse.`,
+        });
+      }
+    }
+  }
+
+  return { event: ev, measurement, updatedIncident };
 }
 
 // ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   Analysis,
   CaseEvent,
+  CaseMeasurement,
   CaseStatus,
   CorrectiveAction,
   CorrectiveActionStatus,
@@ -424,6 +425,19 @@ export function demoUpdateIncident(
       actorRole: 'officer',
       createdAt: now,
     });
+
+    if (target) {
+      ws.notifications.unshift({
+        id: `demo-notif-${randomUUID().slice(0, 8)}`,
+        userId: target.id,
+        incidentId: id,
+        incidentTitle: inc.title,
+        kind: 'assignment',
+        message: `You were assigned case: "${inc.title}".`,
+        createdAt: now,
+        read: false,
+      });
+    }
   }
 
   if (patch.isUrgent !== undefined) inc.isUrgent = patch.isUrgent;
@@ -516,8 +530,93 @@ export function demoCreateTask(
     taskId: task.id,
     createdAt: now,
   });
+  if (assignee) {
+    ws.notifications.unshift({
+      id: `demo-notif-${randomUUID().slice(0, 8)}`,
+      userId: assignee.id,
+      incidentId,
+      incidentTitle: inc.title,
+      kind: 'task',
+      message: `New task assigned: "${input.title}"`,
+      createdAt: now,
+      read: false,
+    });
+  }
   persistWorkspace(ws);
   return task;
+}
+
+export function demoAddResidentData(
+  incidentId: string,
+  input: { metric?: string | null; value?: number | null; unit?: string | null; observedAt?: string | null; note: string },
+  actor: { id: string; role: 'resident' | 'officer' }
+): { event: CaseEvent; measurement: CaseMeasurement | null; updatedIncident: Incident } | { error: string; status: number } {
+  const ws = getDemoWorkspace();
+  const inc = ws.incidents.find((i) => i.id === incidentId);
+  if (!inc) return { error: 'Incident not found.', status: 404 };
+  if (inc.status === 'closed') return { error: 'Cannot add data to a closed case.', status: 409 };
+  if (actor.role !== 'officer' && inc.reporterId !== actor.id) {
+    return { error: 'Only the reporting resident or staff can add site data.', status: 403 };
+  }
+  const now = new Date().toISOString();
+  const hasNumeric = input.value !== undefined && input.value !== null && Number.isFinite(input.value);
+  const metric = (input.metric || (inc.category === 'air' ? inc.pollutant || 'PM2.5' : inc.category)).trim();
+  const unit = (input.unit || (inc.category === 'air' ? 'µg/m³' : '')).trim();
+  const observedAt = input.observedAt || now;
+  let measurement: CaseMeasurement | null = null;
+  if (hasNumeric) {
+    const m: CaseMeasurement = {
+      id: `demo-meas-${randomUUID().slice(0, 8)}`,
+      incidentId,
+      metric,
+      value: input.value as number,
+      unit: unit || 'unit',
+      observedAt,
+      source: actor.role === 'officer' ? 'field_officer' : 'resident_update',
+      averagingPeriod: 'spot',
+      context: input.note.slice(0, 140),
+      verificationState: actor.role === 'officer' ? 'field_verified' : 'unverified',
+    };
+    measurement = m;
+    ws.measurements.unshift(m);
+    if (inc.category === 'air' && (metric === 'PM2.5' || metric === 'PM10')) {
+      inc.pollutant = metric;
+      inc.reportedValue = input.value as number;
+      inc.observedAt = observedAt;
+      inc.updatedAt = now;
+    }
+  }
+  const event: CaseEvent = {
+    id: `demo-ev-${randomUUID().slice(0, 8)}`,
+    incidentId,
+    kind: 'note',
+    text: hasNumeric
+      ? `New site reading (${metric}: ${input.value}${unit ? ` ${unit}` : ''}) — ${input.note}`
+      : `New site data update — ${input.note}`,
+    imageUrl: null,
+    fromStatus: null,
+    toStatus: null,
+    visibility: 'resident',
+    actorId: actor.id,
+    actorRole: actor.role,
+    createdAt: now,
+  };
+  ws.events.unshift(event);
+  if (actor.role !== 'officer') {
+    const targetId = inc.assignedOfficerId || DEMO_OFFICER_ACCOUNT.id;
+    ws.notifications.unshift({
+      id: `demo-notif-${randomUUID().slice(0, 8)}`,
+      userId: targetId,
+      incidentId,
+      incidentTitle: inc.title,
+      kind: 'status_change',
+      message: `Resident added new site data on "${inc.title}" — ready to re-analyse.`,
+      createdAt: now,
+      read: false,
+    });
+  }
+  persistWorkspace(ws);
+  return { event, measurement, updatedIncident: inc };
 }
 
 export function demoUpdateTask(

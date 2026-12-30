@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
-import { DbError, createAnalysis, getIncident, getReadings, getStation } from '@/lib/db';
+import { DbError, createAnalysis, getIncident, getReadings, getStation, listCaseMeasurements } from '@/lib/db';
 import { runAnalysis } from '@/lib/analysis';
 import { explain, ExplainFacts } from '@/lib/ai';
 import { AnalyzeSchema } from '@/lib/schemas';
@@ -40,8 +40,25 @@ export async function POST(req: NextRequest) {
       return fail('Not found', 404, 'NOT_FOUND');
     }
 
-    const { incident } = incidentData;
-    const isAir = incident.category === 'air';
+    const { incident: rawIncident } = incidentData;
+    const isAir = rawIncident.category === 'air';
+
+    // Incorporate the latest resident/officer site measurement if newer or incident value is empty
+    const measurements = user.isDemoSession
+      ? (incidentData as { measurements?: { metric: string; value: number; observedAt?: string }[] }).measurements ?? []
+      : await listCaseMeasurements(rawIncident.id);
+    const latestAirMeas = isAir
+      ? measurements.find((m) => (m.metric === 'PM2.5' || m.metric === 'PM10') && Number.isFinite(m.value))
+      : undefined;
+    const incident = latestAirMeas && (rawIncident.reportedValue == null || (latestAirMeas.observedAt && (!rawIncident.observedAt || latestAirMeas.observedAt >= rawIncident.observedAt)))
+      ? {
+          ...rawIncident,
+          pollutant: latestAirMeas.metric as 'PM2.5' | 'PM10',
+          reportedValue: latestAirMeas.value,
+          observedAt: latestAirMeas.observedAt || rawIncident.observedAt,
+        }
+      : rawIncident;
+
     const readings =
       isAir && incident.stationId && incident.pollutant
         ? user.isDemoSession

@@ -29,7 +29,7 @@ interface StatusControlProps {
 }
 
 function formatClosureError(rawError: string | undefined, status: number): string {
-  const msg = rawError ?? '';
+  const msg = (rawError ?? '').trim();
   if (msg.includes('INCOMPLETE_TASKS')) {
     return 'Complete all corrective tasks before closing this case.';
   }
@@ -42,8 +42,11 @@ function formatClosureError(rawError: string | undefined, status: number): strin
   if (msg.includes('CASE_CLOSED')) {
     return 'This case is already closed and locked.';
   }
+  if (msg) {
+    return msg;
+  }
   if (status === 409) {
-    return msg || 'The case could not be updated due to a status conflict. Please refresh and try again.';
+    return 'The case could not be updated due to a status conflict. Please refresh and try again.';
   }
   return 'The case could not be updated. Please try again.';
 }

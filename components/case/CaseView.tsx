@@ -66,8 +66,19 @@ export function CaseView({
   const [research, setResearch] = useState<IncidentResearch | null>(initialResearch);
   const [tasks, setTasks] = useState<CorrectiveAction[]>(initialTasks);
   const [staff, setStaff] = useState<StaffProfile[]>([]);
+  const [staffError, setStaffError] = useState<string | null>(null);
   const readings = initialReadings;
   const evidence = initialEvidence;
+
+  const [siteMetric, setSiteMetric] = useState<string>(
+    initialIncident.category === 'air' ? initialIncident.pollutant || 'PM2.5' : initialIncident.category
+  );
+  const [siteValue, setSiteValue] = useState('');
+  const [siteUnit, setSiteUnit] = useState(initialIncident.category === 'air' ? 'µg/m³' : '');
+  const [siteNote, setSiteNote] = useState('');
+  const [siteSaving, setSiteSaving] = useState(false);
+  const [siteMessage, setSiteMessage] = useState<string | null>(null);
+  const [siteError, setSiteError] = useState<string | null>(null);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -90,10 +101,56 @@ export function CaseView({
 
   useEffect(() => {
     if (!isOfficer) return;
+    setStaffError(null);
     api<StaffProfile[]>('/api/officer/staff')
       .then((res) => setStaff(res || []))
-      .catch(() => null);
+      .catch((err) => {
+        setStaff([]);
+        setStaffError((err as Error).message || 'Could not load enrolled officers.');
+      });
   }, [isOfficer]);
+
+  async function handleAddSiteData(e: React.FormEvent) {
+    e.preventDefault();
+    if (siteSaving || !siteNote.trim()) return;
+    setSiteSaving(true);
+    setSiteError(null);
+    setSiteMessage(null);
+    try {
+      const numeric = siteValue.trim() !== '' ? Number(siteValue) : null;
+      if (numeric !== null && (!Number.isFinite(numeric) || numeric < 0)) {
+        setSiteError('Enter a valid non-negative measurement value.');
+        setSiteSaving(false);
+        return;
+      }
+      const res = await api<{ event: CaseEvent; updatedIncident?: Incident }>(
+        `/api/incidents/${encodeURIComponent(incident.id)}/measurements`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            metric: numeric !== null ? siteMetric : null,
+            value: numeric,
+            unit: numeric !== null ? siteUnit.trim() || null : null,
+            note: siteNote.trim(),
+          }),
+        }
+      );
+      if (res.updatedIncident) setIncident(res.updatedIncident);
+      if (res.event) setEvents((prev) => [res.event, ...prev]);
+      setSiteValue('');
+      setSiteNote('');
+      setSiteMessage(
+        isOfficer
+          ? 'Site data saved. Click Re-run Analysis to update the screening result.'
+          : 'Site data added and officer notified. They can now re-analyse this case using your new reading.'
+      );
+      await refreshCaseFromServer();
+    } catch (err) {
+      setSiteError((err as Error).message || 'Failed to submit site data.');
+    } finally {
+      setSiteSaving(false);
+    }
+  }
 
   async function refreshCaseFromServer() {
     if (onRefresh) {
@@ -402,6 +459,102 @@ export function CaseView({
             </Card>
           )}
 
+          {/* Recorded Site Measurements & Resident Data Update */}
+          {(measurements.length > 0 || incident.status !== 'closed') && (
+            <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#103C32]">
+                  {isOfficer ? 'Site Data & Readings' : 'Add Site Data or Reading'}
+                </h2>
+                <p className="text-xs text-[#5B7066]">
+                  {isOfficer
+                    ? 'Site measurements and resident updates attached to this case. Click Re-run Analysis below after new data arrives.'
+                    : 'Found a new reading or update from the site? Add it here — your assigned officer will be notified and can re-analyse the case.'}
+                </p>
+              </div>
+              {measurements.length > 0 && (
+                <ul className="divide-y divide-[#EEF3EF] text-xs">
+                  {measurements.map((m) => (
+                    <li key={m.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#103C32]">
+                        {m.metric}: {m.value} {m.unit}
+                      </span>
+                      <span className="text-[#4A5F55]">
+                        {m.verificationState.replace(/_/g, ' ')} · {m.observedAt ? m.observedAt.slice(0, 10) : 'Recorded'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {incident.status !== 'closed' && (
+                <form onSubmit={handleAddSiteData} className="space-y-2.5 pt-1">
+                  {siteError && (
+                    <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                      {siteError}
+                    </div>
+                  )}
+                  {siteMessage && (
+                    <div role="status" className="p-2.5 rounded-lg bg-[#EAF6F0] border border-[#C8DDD0] text-xs text-[#103C32]">
+                      {siteMessage}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      aria-label="Measurement metric"
+                      value={siteMetric}
+                      onChange={(e) => setSiteMetric(e.target.value)}
+                      className="px-2.5 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                    >
+                      <option value="PM2.5">PM2.5</option>
+                      <option value="PM10">PM10</option>
+                      <option value="NO2">NO2</option>
+                      <option value="SO2">SO2</option>
+                      <option value="dB(A)">Noise dB(A)</option>
+                      <option value="pH">Water pH</option>
+                      <option value="other">Other observation</option>
+                    </select>
+                    <input
+                      type="number"
+                      step="any"
+                      min={0}
+                      value={siteValue}
+                      onChange={(e) => setSiteValue(e.target.value)}
+                      placeholder="Value (optional)"
+                      aria-label="Measurement value"
+                      className="px-2.5 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                    />
+                    <input
+                      type="text"
+                      value={siteUnit}
+                      onChange={(e) => setSiteUnit(e.target.value)}
+                      placeholder="Unit (e.g. µg/m³)"
+                      aria-label="Measurement unit"
+                      className="px-2.5 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                    />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={siteNote}
+                      onChange={(e) => setSiteNote(e.target.value)}
+                      placeholder="Describe the new site data, source, or observation…"
+                      aria-label="Site data note"
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#D5E1DA] bg-white text-[#103C32]"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={siteSaving || !siteNote.trim()}
+                      className="bg-[#103C32] text-white text-xs px-4 py-2 rounded-full shrink-0"
+                    >
+                      {siteSaving ? 'Saving…' : isOfficer ? 'Add data' : 'Send to officer'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </Card>
+          )}
+
           {/* Historical Station Baseline Chart (Air only!) */}
           {isAir && incident.pollutant && (
             <CaseReadingsChart
@@ -481,7 +634,7 @@ export function CaseView({
                         <option value="">Unassigned</option>
                         {staff.map((st) => (
                           <option key={st.id} value={st.id}>
-                            {st.displayName}
+                            {st.displayName} ({st.role})
                           </option>
                         ))}
                       </select>
@@ -619,6 +772,12 @@ export function CaseView({
                     </option>
                   ))}
                 </select>
+                {staffError && (
+                  <p role="alert" className="text-xs text-rose-700 mt-1">{staffError}</p>
+                )}
+                {!staffError && staff.length === 0 && (
+                  <p className="text-xs text-[#5B7066] mt-1">No enrolled officers found yet.</p>
+                )}
               </div>
               <label className="flex items-center gap-2 text-xs text-[#103C32] cursor-pointer">
                 <input
