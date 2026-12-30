@@ -1,22 +1,73 @@
-# VayuDrishti Master Fix Progress
+# VayuDrishti Progress
 
-Tracks phase-by-phase progress so any session can resume cleanly.
+Current implementation round: **Kit/VayuDrishti-Freebuff.md Phases 1–6** (Freebuff integration).
+Repository used for this work: `C:/Users/ruchi/OneDrive/hackops2` (branch `main`). The workspace `C:/Users/ruchi/Downloads/hackops` only contains the Kit and unrelated files.
 
-## Baseline
-- `lib/db.ts`: PRESENT and committed in Git (`git ls-files lib/db.ts`).
-- Baseline `npm run typecheck`: PASS (`exit 0`).
-- Baseline `npm test`: **19/19** `node:test` unit tests PASS + **14/14** `verify-integration.ts` checks PASS.
-- Baseline `npm run build`: PASS (`exit 0`).
+## Latest verification (Freebuff Kit round)
+- `npm run typecheck` (`tsc --noEmit`): **PASS** (exit 0).
+- `npm test`: **PASS** — **24/24** `node:test` unit tests (19 existing + 5 environment-logic) + **14/14** `verify-integration.ts` regression checks; `Kit/logic.test.mjs` also copied test included in `lib/__tests__/environment-logic.test.ts`.
+- `npm run build`: **PASS** (exit 0), all routes compiled (`/map`, `/admin`, `/apply-officer`, `/analytics`, `/api/**`).
+- Dev server smoke test on `http://127.0.0.1:3117` (Next dev): pages `/`, `/login`, `/map`, `/updates`, `/analytics`, `/admin`, `/apply-officer`, `/cases`, `/notifications` returned **200**.
+- API smoke: `/api/health` 200; `/api/news` 200; `/api/map/public` 200; `/api/analytics/public` 200; `/api/incidents` 200; unauthenticated `/api/watchlists`, `/api/admin/departments`, `/api/officer/map`, `/api/evidence/intent`, `/api/chat` POST, `/api/admin/jobs/run` POST all rejected (401) as expected; `/api/incidents/similar` GET rejected 405 (POST only).
+- Demo sessions: resident demo cookie → `/api/notifications` 200, `/api/analytics/public` 200, `/api/map/public` 200, `/api/incidents/similar` POST 200, `/api/admin/departments` 401 (not admin); officer demo cookie → `/api/officer/map` 200 with demo incidents, `/api/admin/departments` 401.
+- Assistant: POST `/api/chat` with demo resident cookie returned the factual unavailable fallback (`fallback:true, unavailable:true, errorCode:"ABORTED"` from provider timeout) — **real provider response and real-user thread memory not verified** (provider call aborted after timeout; no real test account available).
+- **Not tested in a browser / not runtime-verified:** actual file upload to hosted Supabase Storage (signed intent/finalize/multipart), officer application → admin approval flow, resolution submit/confirm/dispute/admin_verified/withdraw UI, field inspection form submission, watchlists/alerts UI, photo vision assistance (no `VISION_MODEL` set), voice input (needs browser mic), offline service worker/draft replay, officer case brief UI with live records, public map cell aggregation with ≥3 located cases, admin dashboard actions, cron job execution (needs admin or `CRON_SECRET`).
 
-## Completed Phases
-- [x] **Phase 6B.1** — Security SQL lockdown committed as `7453c2c` (`006_security_rls_lockdown.sql` with fixed `search_path`, `is_staff_user()`, strict RLS policies, `is_demo` & `claim_token_hash` columns; deleted unsafe root `supabase-rbac-migration.sql` & `supabase-incident-research-migration.sql`).
-- [x] **Phase 1** — Newest-first priority sort within tiers (`lib/priority.ts`), `New` tab (`open` + unassigned) + `newCount`, visible Resident/Officer portal switch on `/login` with passwordless `"Try resident demo"` / `"Try officer demo"` buttons (no passwords exported in `lib/demo/constants.ts`, server-side env vars in `lib/demo/auth.ts`), admin CLI `scripts/manage-officers.mjs`, guest pre-submit warning + one-time SHA-256 claim token endpoint (`POST /api/incidents/[id]/claim`), upfront disabled photo upload for guest/demo + `Retry photo upload` on saved `receipt.id`.
-- [x] **Phase 2** — Background case refetch in `app/cases/[id]/page.tsx` keeping `CaseView` mounted, `readings`/`evidence` synced from props, `flagSaving` disabled states, `StatusControl` using `lib/api.ts` + `onConflictRefresh` + pre-close blocker list, single-source URL truth + AbortController + focus/30s silent refresh + page clamping in `OfficerQueueView.tsx`.
-- [x] **Phase 3** — Officer-only unpaginated `GET /api/officer/map` endpoint, active incident markers (priority-coloured, category-coded, safe popup linking to `/cases/[id]`) + layer toggles + category filter in `IndiaMap.tsx`, unmapped cases list + compact single-row KPI bar in `OfficerOverview.tsx`.
-- [x] **Phase 4** — Rewrote `lib/pdf.ts`: measures every text block before drawing boxes, full description wrapping, repeating table headers, `Page X of Y`, resident internal-note redaction, signed evidence URL callback, demo `"SAMPLE"` watermark, optional `/fonts/NotoSansDevanagari-Regular.ttf` loader with ASCII-safe fallback.
-- [x] **Phase 5** — Loaded `DM_Sans`, `Cormorant_Garamond`, and `Noto_Sans_Devanagari` via `next/font/google` in `app/layout.tsx` (removed inline Georgia/system-ui overrides), mapped in `tailwind.config.js` & `globals.css`, swept sub-12px classes to `text-xs` (12px), enlarged `/login` controls to `>=14px` / `44px` tap targets, removed developer text from demo banner & officer overview.
-- [x] **Phase 6 + 6B.2–6B.6** — Removed `demo-stn-*` readings bypass, removed public `demo-case-*` tracking leak + added rate limiting, returned persisted demo research in `GET /api/incidents/[id]`, removed 25-item cap in demo `GET /api/incidents`, scoped task `PATCH` by `incidentId` + `taskId`, added `try/catch` + strict `400` JSON checks to `/api/notifications`, gated `/api/chat` on auth + server-side case context lookup, distinguished PIB feed unavailable vs empty on `/updates`, added matching `app/error.tsx`, `app/not-found.tsx`, and `app/loading.tsx`.
+## Phase status (Kit brief)
 
-## Verification (Phase 7)
-- `npm run typecheck`, `npm test`, `npm run build`, and live production API/security smoke checks verified locally (see final summary).
-- External / manual steps remaining: apply migrations `000`–`006` on hosted Supabase, configure `DEMO_SUPABASE_*` + `DEMO_RESIDENT_PASSWORD` + `DEMO_OFFICER_PASSWORD` for Supabase-backed demo mode (1.1), optionally add `public/fonts/NotoSansDevanagari-Regular.ttf` for native Devanagari PDF glyphs, configure distributed rate limiter (Upstash/Redis), and run Playwright E2E against a test database.
+### Phase 1 — Data, storage, reporting, identity
+- [x] SQL copied: `supabase/migrations/007_vd_evidence.sql`, `008_vd_features.sql`, `009_vd_workflows.sql`, `010_vd_activate_proof.sql` (documented, **not applied**), `011_vd_check_only.sql`.
+- [x] Hosted schema verified read-only: 007–009 tables/columns and private buckets `case-evidence` (10 MiB) and `officer-ids` (5 MiB) exist; no departments/admins/bulletins seeded.
+- [x] Evidence validation module `lib/evidence.ts`: magic-byte type check, dimension limits, pure-JS EXIF/XMP/text strip for JPEG/PNG/WebP, PDF checks, size limits.
+- [x] Upload flow: `app/api/evidence/route.ts` (multipart ≤4 MiB), `intent` + `finalize` (signed direct upload >4 MiB via private staging, idempotent via `vd_uploads`), purpose-aware storage paths, cleanup on failure; guest/demo local-only photo handling in `PhotoUpload`/`ReportForm`; retry and case-page `EvidenceUploader`.
+- [x] Idempotent report submission (`submissionId` in `lib/schemas.ts`, `lib/db.ts`, `app/api/incidents/route.ts`); direct generic closure blocked in `updateIncidentFields`/demo store; closure only via `vd_resolution` RPC.
+- [x] Official reporting integrity preserved (`lib/analysis.ts`, thresholds in code).
+- [x] Officer verification: `/apply-officer` page + `POST /api/officer/apply` (ID card to private `officer-ids`, retention 180 days in policy); admin review routes `/api/admin/officer-requests`, `[id]`, `[id]/card`; `/admin` dashboard; `/login` Resident/Officer/Admin tabs.
+- [x] Resident/guest/officer/admin policies in `lib/casePolicy.ts` and server checks in routes.
+- [ ] **Pending manual:** apply `007`–`009` (already present on hosted project per audit; re-run on any new project), activate `010` manually after verification, run `bootstrap-admin.sql`, create departments, configure storage lifecycle/retention.
+- [ ] **Not verified:** live upload/finalize/download authorization, officer apply/approve/sign-in cycle.
+
+### Phase 2 — Map, bulletins, dashboards
+- [x] Dedicated `/map` page (`app/map/page.tsx`, `components/map/EnvironmentalMap.tsx`) with search, layers, clustering, pagination, keyboard-accessible selection, opt-in locate, station/issue markers, tile-failure fallback; sidebar link for both roles; admin link for admins.
+- [x] Public aggregation endpoint `/api/map/public` using `lib/map.ts` coarse cells + minimum group size; staff `/api/officer/map` rewritten (bbox, days/from/to, category, status, clusters, explicit pagination, complete totals, no 500 cap).
+- [x] Bulletins: `app/api/news/route.ts` reads `vd_bulletins` first, safe multi-feed RSS fallback with native XML parse + allowlist config in `lib/bulletins.ts`, nullable original publication dates, no invented dates; `/api/admin/bulletins` CRUD; `/updates` and dashboard show bulletin date/source and distinguish unavailable vs empty.
+- [x] Public accountability analytics `/api/analytics/public` (non-demo only, sparse ward suppression <3, administrative closures separated from confirmations, response/resolution medians, voluntary satisfaction, follow-up after dispute) + panel in `/analytics`.
+- [x] Before/after comparison: `GET /api/incidents/[id]/impact` uses `comparePeriods` from `lib/environment-logic.ts` on verified matched series; shown in case resolution panel; returns explicit insufficient-data reason.
+- [x] Bulletin feed verified live during smoke test: `/api/news` returned 1 genuine PIB environmental release (CAQM steering committee) after adding the required `reg=48` feed parameter; `publishedAt` stayed `null` because the PIB RSS item has no date. The item was cached to `vd_bulletins`.
+- [ ] **Not verified:** simulated RSS outage fallback in browser; public map cells with real clustered data; bulletin admin publish in live DB.
+
+### Phase 3 — Case lifecycle, resolution, duplicate/recurrence, watchlists, alerts
+- [x] Resolution endpoints and logic in `lib/vd.ts` + `app/api/incidents/[id]/resolution/route.ts` (submit/confirmed/disputed/admin_verified/withdrawn, evidence version/ownership checks, exposure policy) wired into `CaseResolutionPanel` in `CaseView`.
+- [x] Similar nearby duplicate/recurrence suggestions: `POST /api/incidents/similar` using `suggestLink` + versioned policy, wired into `ReportForm` ("Check for nearby duplicate…" with links).
+- [x] Support/corroboration API `POST /api/incidents/[id]/support`; links, watchlists API `/api/watchlists`; inspections API `POST/GET /api/incidents/[id]/inspections` + `/cases/[id]/inspect` field form with consent-based GPS, checklist, private notes, optional instrument measurement, photo upload.
+- [x] Jobs: `POST /api/admin/jobs/run` (admin or `CRON_SECRET` bearer) runs overdue response escalation, pending-resolution reminders and watchlist-match alerts with `vd_jobs` leases and `vd_alerts` dedupe; alerts merged into `/api/notifications` and mark-read.
+- [ ] **Not verified:** end-to-end resolution state machine against live DB, watchlist job execution, exposure policy edge cases.
+
+### Phase 4 — Vayu Assistant
+- [x] `/api/chat` rewritten: auth via Supabase or demo session, per-user/min quotas, server-side read-only retrieval tools, real-user thread persistence (`vd_chat_threads`/`vd_chat_messages`), provider failover/timeout handling, factual unavailable fallback with retrieved facts, sources/followUps, language handling; client `VayuAssistant` with auth headers, threadId, stop/retry/continue, expand, sources, New chat.
+- [ ] **Not verified:** real provider response quality, real-user thread memory persistence in live DB, concurrent request handling under load.
+
+### Phase 5 — Officer AI assistance
+- [x] `POST /api/incidents/[id]/brief`: typed sanitized evidence bundle, SHA-256 input fingerprint, cached `vd_assessments`, deterministic factual brief always returned, optional model narrative (rejected if it contains numbers not in bundle), standards sources; `CaseBriefPanel` in officer case view.
+- [ ] **Not verified:** live DB caching path for assessments; model narrative path (provider timed out during chat test).
+
+### Phase 6 — Voice, offline, demo isolation, docs
+- [x] Voice reporting `components/report/VoiceInput.tsx`: capability detection, selectable language (en-IN/hi-IN/mr-IN), explicit consent/permission, visible recording/stop/cancel, editable transcript, manual fallback, never auto-submits; wired into `ReportForm`.
+- [x] Offline: `public/sw.js` caches public shell assets only (never API/auth/RSC with auth); user-scoped local drafts `lib/offline/drafts.ts` with clear/delete, draft restore, online/offline status, idempotent `submissionId` retry; wired into `ReportForm`. Service worker registers only in production.
+- [x] Demo isolation: demo uploads local-only, demo resolution panel shows explicit closure-blocked message, demo officer map uses demo store, alerts/notifications merged.
+- [x] `.env.example` updated with `SUPABASE_EVIDENCE_BUCKET`, `CRON_SECRET`, `VISION_MODEL`, `MAP_MIN_GROUP_SIZE`, `CHAT_MAX_TOKENS`, `CHAT_TIMEOUT_MS`, `DEMO_SUPABASE_*`, `DEMO_RESET_SECRET`; `lib/env.ts` schema extended.
+- [x] `AGENTS.md` reconciled with new architecture (see notes there).
+- [ ] **Not verified:** service worker in production build/browser; offline replay in browser; real voice capture; demo workspace per-session isolation in hosted Supabase demo project (current demo uses file-backed shared `.demo-store` in non-production); demo reset TTS/cleanup.
+
+## Blockers / manual steps
+1. **No admin account exists yet** on hosted Supabase. Run `bootstrap-admin.sql` (from Kit) as owner, then sign in and configure departments in `/admin`.
+2. **Migration 010 is not active.** After proof verification staging test, apply `010_vd_activate_proof.sql` manually (see its header).
+3. **No real non-demo test account** was available, so authenticated resident/officer/admin workflows were only exercised through demo sessions and unauthorized checks.
+4. **No `VISION_MODEL`** configured → photo assist returns `unavailable:true` by design; voice/offline need a browser to verify.
+5. OpenRouter chat call timed out (`ABORTED`) in this environment during the smoke test; fallback worked. Check provider/network/model config before demoing assistant quality.
+6. Demo mode is intentionally disabled in production (`isDemoMode()`); hosted demo accounts need `DEMO_MODE=true` in non-production or the separate demo project env vars.
+
+## Previous round notes (kept)
+- Baseline before this round: typecheck PASS, 19 unit tests + 14 regression checks PASS, build PASS.
+- Earlier phases 1–6B (priority sort, login portal switch, guest claim token, CaseView background refresh, officer map, PDF rewrite, fonts, demo isolation, notifications validation, chat auth gating, PIB unavailable distinction, error/not-found/loading files) remain in place.
+- External steps from that round still open: distributed rate limiter (currently Supabase RPC/local fallback), optional Noto Sans Devanagari font for PDF, Playwright E2E suite.

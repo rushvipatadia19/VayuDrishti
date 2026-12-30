@@ -741,6 +741,7 @@ export interface CreateIncidentInput {
   lng?: number | null;
   imageUrl?: string | null;
   reporterId?: string | null;
+  submissionId?: string | null;
 }
 
 export async function createIncident(data: CreateIncidentInput): Promise<Incident> {
@@ -775,9 +776,15 @@ export async function createIncident(data: CreateIncidentInput): Promise<Inciden
     measurement_source: data.measurementSource || null,
     averaging_period: data.averagingPeriod || null,
     created_at: now,
+    submission_id: data.submissionId || null,
   };
 
-  const res = await db.from('incidents').insert(payload).select('*').single();
+  let res = await db.from('incidents').insert(payload).select('*').single();
+  if (res.error && isColumnMissingError(res.error)) {
+    const { submission_id: _drop, ...withoutSubmission } = payload;
+    void _drop;
+    res = await db.from('incidents').insert(withoutSubmission).select('*').single();
+  }
 
   if (res.error) {
     if (isColumnMissingError(res.error)) {
@@ -1052,6 +1059,15 @@ export async function updateIncidentFields(
 
   const current = existing.incident;
 
+  // Direct generic closure is not allowed: closure requires the verified resolution proof flow.
+  if (patch.status === 'closed' && current.status !== 'closed') {
+    throw new DbError(
+      'Direct closure is blocked. Submit after-photo proof and get resident confirmation (or an independent admin review) through the resolution flow.',
+      'BAD_TRANSITION',
+      409
+    );
+  }
+
   if (patch.expectedStatus && patch.expectedStatus !== current.status) {
     throw new DbError(
       'This case changed in another session. Please refresh before saving.',
@@ -1147,6 +1163,10 @@ export async function updateIncidentStatus(
 // ---------------------------------------------------------------------------
 // CORRECTIVE ACTIONS (tasks — separate from CaseStatus)
 // ---------------------------------------------------------------------------
+export async function listAllCorrectiveActionsSafePublic(): Promise<{ tasks: CorrectiveAction[]; schemaReady: boolean }> {
+  return listAllCorrectiveActionsSafe();
+}
+
 async function listAllCorrectiveActionsSafe(): Promise<{ tasks: CorrectiveAction[]; schemaReady: boolean }> {
   const db = getDbClient();
   if (!db) return { tasks: [], schemaReady: false };
@@ -1370,23 +1390,35 @@ export async function recordCaseEvidence(input: {
   originalName: string;
   mediaType: string;
   sizeBytes: number;
+  purpose?: 'report' | 'inspection' | 'resolution';
+  inspectionId?: string | null;
+  uploadId?: string | null;
 }): Promise<CaseEvidence> {
   const db = getDbClient();
   if (!db) throw new DbError('Database is not configured.', 'UNAVAILABLE', 503);
 
-  const { data, error } = await db
-    .from('case_evidence')
-    .insert({
-      incident_id: input.incidentId,
-      uploader_id: input.uploaderId,
-      storage_key: input.storageKey,
-      original_name: input.originalName.slice(0, 180),
-      media_type: input.mediaType,
-      size_bytes: input.sizeBytes,
-      verification_state: 'unverified',
-    })
-    .select('*')
-    .single();
+  const base = {
+    incident_id: input.incidentId,
+    uploader_id: input.uploaderId,
+    storage_key: input.storageKey,
+    original_name: input.originalName.slice(0, 180),
+    media_type: input.mediaType,
+    size_bytes: input.sizeBytes,
+    verification_state: 'unverified',
+  };
+  const extended = {
+    ...base,
+    purpose: input.purpose ?? 'report',
+    inspection_id: input.inspectionId ?? null,
+    upload_id: input.uploadId ?? null,
+  };
+
+  let { data, error } = await db.from('case_evidence').insert(extended).select('*').single();
+  if (error && isColumnMissingError(error)) {
+    const fallback = await db.from('case_evidence').insert(base).select('*').single();
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error) {
     if (isTableMissingError(error)) {

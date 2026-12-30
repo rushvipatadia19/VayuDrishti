@@ -7,6 +7,7 @@ import { NewsItem } from '@/app/api/news/route';
 import { getBand, AqiBucket } from '@/lib/aqi';
 import { safeHttpUrl } from '@/lib/safeUrl';
 import type { OfficerMapIncident } from '@/app/api/officer/map/route';
+import type { PublicAreaCell } from '@/lib/map';
 
 function buildIncidentPopup(inc: OfficerMapIncident): HTMLElement {
   const root = document.createElement('div');
@@ -116,6 +117,30 @@ function buildStationPopup(stn: StationSummary, bandColor: string): HTMLElement 
   return root;
 }
 
+function buildAreaPopup(cell: PublicAreaCell): HTMLElement {
+  const root = document.createElement('div');
+  root.style.cssText = 'font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.45; max-width: 220px; color: #103C32;';
+  const title = document.createElement('div');
+  title.style.cssText = 'font-weight: 700; color: #103C32; margin-bottom: 2px;';
+  title.textContent = cell.areaLabel;
+  root.appendChild(title);
+  const count = document.createElement('div');
+  count.style.cssText = 'color: #355246;';
+  count.textContent = `${cell.count} public reports in this area`;
+  root.appendChild(count);
+  const cats = document.createElement('div');
+  cats.style.cssText = 'color: #5B7066; font-size: 11px; margin-top: 3px;';
+  cats.textContent = Object.entries(cell.categories)
+    .map(([k, v]) => `${k === 'waste' ? 'waste & land' : k}: ${v}`)
+    .join(' · ');
+  root.appendChild(cats);
+  const note = document.createElement('div');
+  note.style.cssText = 'color: #6B8076; font-size: 10px; margin-top: 4px;';
+  note.textContent = 'Aggregated area cell (exact report locations are not shown).';
+  root.appendChild(note);
+  return root;
+}
+
 function buildNewsPopup(item: NewsItem): HTMLElement {
   const root = document.createElement('div');
   root.style.cssText = 'font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.4; max-width: 220px;';
@@ -172,6 +197,7 @@ interface IndiaMapProps {
   onSelectStation: (stationId: string) => void;
   newsItems?: NewsItem[];
   incidents?: OfficerMapIncident[];
+  areaCells?: PublicAreaCell[];
   className?: string;
   heightClassName?: string;
 }
@@ -182,6 +208,7 @@ export function IndiaMap({
   onSelectStation,
   newsItems = [],
   incidents = [],
+  areaCells = [],
   className = '',
   heightClassName = 'h-[400px] sm:h-[440px]',
 }: IndiaMapProps) {
@@ -191,6 +218,7 @@ export function IndiaMap({
   const markersLayerRef = useRef<any>(null);
   const newsLayerRef = useRef<any>(null);
   const incidentsLayerRef = useRef<any>(null);
+  const areasLayerRef = useRef<any>(null);
   const leafletRef = useRef<any>(null);
   const markerMapRef = useRef<Map<string, any>>(new Map());
   const onSelectRef = useRef(onSelectStation);
@@ -266,6 +294,7 @@ export function IndiaMap({
       markersLayerRef.current = L.layerGroup().addTo(map);
       newsLayerRef.current = L.layerGroup().addTo(map);
       incidentsLayerRef.current = L.layerGroup().addTo(map);
+      areasLayerRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
       setMapReady(true);
 
@@ -415,6 +444,30 @@ export function IndiaMap({
       marker.openPopup();
     }
   }, [selectedStationId, validStations, mapReady, viewMode]);
+
+  // Update public-safe aggregated area cells
+  useEffect(() => {
+    const layer = areasLayerRef.current;
+    const L = leafletRef.current;
+    if (!layer || !L || !mapReady) return;
+    layer.clearLayers();
+    if (!areaCells || areaCells.length === 0) return;
+    const maxCount = Math.max(...areaCells.map((c) => c.count), 1);
+    areaCells.forEach((cell) => {
+      if (!Number.isFinite(cell.lat) || !Number.isFinite(cell.lng)) return;
+      const radius = 10 + Math.round((cell.count / maxCount) * 16);
+      const marker = L.circleMarker([cell.lat, cell.lng], {
+        radius,
+        fillColor: '#FFB67D',
+        color: '#103C32',
+        weight: 1.5,
+        opacity: 0.9,
+        fillOpacity: 0.45,
+      });
+      marker.bindPopup(buildAreaPopup(cell));
+      layer.addLayer(marker);
+    });
+  }, [areaCells, mapReady]);
 
   // Update optional geolocated bulletin markers
   useEffect(() => {

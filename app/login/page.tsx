@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/AuthContext';
 import '@/components/auth/auth.css';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
-type LoginPortal = 'resident' | 'officer';
+type LoginPortal = 'resident' | 'officer' | 'admin';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,8 +39,8 @@ export default function LoginPage() {
     setPortal(next);
     setError(null);
     setMessage(null);
-    // Officers cannot publicly sign up
-    if (next === 'officer' && mode === 'signup') {
+    // Officers and admins cannot publicly sign up
+    if ((next === 'officer' || next === 'admin') && mode === 'signup') {
       setMode('signin');
     }
   }
@@ -66,8 +66,8 @@ export default function LoginPage() {
     }
 
     if (mode === 'signup') {
-      if (portal === 'officer') {
-        setError('Officer accounts are created by an administrator.');
+      if (portal !== 'resident') {
+        setError('Only resident accounts can self-register. Apply as an officer or contact an administrator.');
         return;
       }
       if (!fullName.trim()) {
@@ -103,10 +103,15 @@ export default function LoginPage() {
     }
     if (portal === 'officer' && res.role !== 'officer' && res.role !== 'admin') {
       await signOut();
-      setError('This account does not have officer access. Switch to Resident sign-in or contact an administrator.');
+      setError('This account does not have officer access. Switch to Resident sign-in or apply as an officer.');
       return;
     }
-    router.push('/overview');
+    if (portal === 'admin' && res.role !== 'admin') {
+      await signOut();
+      setError('This account does not have administrator access.');
+      return;
+    }
+    router.push(res.role === 'admin' ? '/admin' : '/overview');
   }
 
   async function handleDemoLogin(target: 'resident' | 'officer') {
@@ -208,7 +213,7 @@ export default function LoginPage() {
                 aria-label="Sign-in portal"
                 className="inline-flex w-full rounded-full border border-[#D8CEC0] bg-white/60 p-1"
               >
-                {(['resident', 'officer'] as const).map((tab) => {
+                {(['resident', 'officer', 'admin'] as const).map((tab) => {
                   const active = portal === tab;
                   return (
                     <button
@@ -234,7 +239,9 @@ export default function LoginPage() {
                   {mode === 'signin'
                     ? portal === 'officer'
                       ? 'Officer sign in'
-                      : 'Welcome back'
+                      : portal === 'admin'
+                        ? 'Administrator sign in'
+                        : 'Welcome back'
                     : mode === 'signup'
                       ? 'Create account'
                       : 'Reset password'}
@@ -242,8 +249,10 @@ export default function LoginPage() {
                 <p className="text-[15px] text-[#565D56] mt-2">
                   {mode === 'signin'
                     ? portal === 'officer'
-                      ? 'Sign in with an authorized officer account.'
-                      : 'Sign in to track your reports.'
+                      ? 'Sign in with an authorized officer account, or apply below.'
+                      : portal === 'admin'
+                        ? 'Sign in with an administrator account provisioned by the project owner.'
+                        : 'Sign in to track your reports.'
                     : mode === 'signup'
                       ? 'Register as a resident to file and follow reports.'
                       : 'We will send a password recovery link to your email.'}
@@ -375,7 +384,9 @@ export default function LoginPage() {
                     : mode === 'signin'
                       ? portal === 'officer'
                         ? 'Sign in as officer'
-                        : 'Sign in'
+                        : portal === 'admin'
+                          ? 'Sign in as admin'
+                          : 'Sign in'
                       : mode === 'signup'
                         ? 'Create account'
                         : 'Send reset link'}
@@ -409,9 +420,16 @@ export default function LoginPage() {
                     </>
                   )}
                 </div>
+              ) : portal === 'officer' ? (
+                <p className="text-center text-sm text-[#565D56]">
+                  Officer access is granted by an administrator.{' '}
+                  <Link href="/apply-officer" className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1">
+                    Apply as officer
+                  </Link>
+                </p>
               ) : (
                 <p className="text-center text-sm text-[#565D56]">
-                  Officer access is granted by an administrator.
+                  No public admin signup. Administrator accounts are provisioned by the project owner.
                 </p>
               )}
 

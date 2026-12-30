@@ -26,6 +26,9 @@ import { Timeline } from './Timeline';
 import { generateCasePdf } from '@/lib/pdf';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { EvidenceUploader } from './EvidenceUploader';
+import { CaseResolutionPanel } from './CaseResolutionPanel';
+import { CaseBriefPanel } from './CaseBriefPanel';
 
 interface CaseViewProps {
   viewerScope?: 'owner' | 'officer';
@@ -352,9 +355,20 @@ export function CaseView({
           )}
 
           {/* Evidence Pack */}
-          {(incident.imageUrl || evidence.length > 0) && (
+          {(incident.imageUrl || evidence.length > 0 || !incident.isDemo) && (
             <Card className="p-5 bg-white border-[#DCE7DF] rounded-2xl space-y-3">
               <h2 className="text-sm font-semibold text-[#103C32]">Attached Evidence (Unverified)</h2>
+              {!incident.isDemo && (
+                <EvidenceUploader
+                  incidentId={incident.id}
+                  purpose="report"
+                  label="Upload a photo to this case"
+                  onUploaded={() => void refreshCaseFromServer()}
+                />
+              )}
+              {incident.isDemo && evidence.length === 0 && !incident.imageUrl && (
+                <p className="text-xs text-[#5B7066]">Demo mode keeps photos as local previews only and does not upload to real storage.</p>
+              )}
               {incident.imageUrl && (
                 <div className="flex flex-col sm:flex-row gap-4 items-start">
                   <img
@@ -412,6 +426,17 @@ export function CaseView({
             analyzing={analyzing}
             readOnly={!isOfficer}
           />
+
+          {/* Corrective action proof, confirmation and before/after comparison */}
+          <CaseResolutionPanel
+            incident={incident}
+            evidence={evidence}
+            isOfficer={isOfficer}
+            isOwner={!isOfficer}
+            onRefresh={() => void refreshCaseFromServer()}
+          />
+
+          {isOfficer && !incident.isDemo && <CaseBriefPanel incidentId={incident.id} />}
 
           {/* Corrective Task Checklist (Officer only, separate from CaseStatus) */}
           {isOfficer && (
@@ -520,6 +545,11 @@ export function CaseView({
           {/* Officer Controls */}
           {isOfficer && (
             <>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/cases/${encodeURIComponent(incident.id)}/inspect`} className="px-3.5 py-2 rounded-full bg-[#EFF5F1] text-[#103C32] text-xs font-semibold hover:bg-[#DDF0E6]">
+                  Start field inspection →
+                </Link>
+              </div>
               <StatusControl
                 incident={incident}
                 openTasksCount={tasks.filter((t) => t.status !== 'completed').length}
@@ -553,13 +583,20 @@ export function CaseView({
             </div>
             <h2 className="text-base font-semibold text-white">What to do now</h2>
             <p className="text-xs text-[#DCEBE4] leading-relaxed">
-              {analysis?.nextStep ||
-                (incident.status === 'open'
-                  ? 'Assign an officer and move this case to Under review after verifying the submitted details.'
+              {isOfficer
+                ? (incident.status === 'open'
+                  ? 'Assign an officer, verify the submitted details and move this case to Under review.'
                   : incident.status === 'under_review'
-                  ? 'Verify evidence on-site, run screening if compatible air data exists, and log any corrective action.'
+                  ? 'Inspect on-site, record findings, complete corrective tasks and move to Action taken.'
                   : incident.status === 'action_taken'
-                  ? 'Confirm follow-up results before closing with a documented resolution note.'
+                  ? 'Complete tasks, upload after-photo proof and submit the resolution for resident confirmation.'
+                  : 'This case is closed and locked.')
+                : (incident.status === 'open'
+                  ? 'Wait for an officer to assess your report. You can add photos or details to this case at any time.'
+                  : incident.status === 'under_review'
+                  ? 'An officer is reviewing this case. You will be notified when an action is recorded.'
+                  : incident.status === 'action_taken'
+                  ? 'An action was recorded. Review the submitted proof below and choose Confirm resolution or Still unresolved.'
                   : 'This case is closed and locked.')}
             </p>
           </div>

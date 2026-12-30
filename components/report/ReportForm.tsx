@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Incident, IncidentCategory, Pollutant, StationSummary } from '@/lib/types';
@@ -10,6 +10,9 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { PhotoUpload } from './PhotoUpload';
 import { LocationSearch } from './LocationSearch';
+import { VoiceInput } from './VoiceInput';
+import { uploadEvidenceFile } from '@/lib/uploadClient';
+import { saveDraft, loadDraft, clearDraft } from '@/lib/offline/drafts';
 import type { GeocodeResult } from '@/app/api/geocode/route';
 
 interface ReportFormProps {
@@ -83,6 +86,25 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [retryingUpload, setRetryingUpload] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [assistBusy, setAssistBusy] = useState(false);
+  const [similarBusy, setSimilarBusy] = useState(false);
+  const [similar, setSimilar] = useState<{ id: string; title: string; status: string; kind: string; metres: number; hours: number }[] | null>(null);
+  const [assist, setAssist] = useState<{
+    unavailable?: boolean;
+    reason?: string;
+    visibleIndicators?: string[];
+    proposedCategory?: IncidentCategory | null;
+    imageQuality?: { ok: boolean; issues: string[] };
+    uncertainObservations?: string[];
+    reasons?: string[];
+  } | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+  const [submissionId, setSubmissionId] = useState<string>(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `sub-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+  const draftRestoredRef = useRef(false);
+  const draftScope = user?.id ? `user:${user.id}` : 'guest';
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<{
     id: string;
@@ -110,6 +132,97 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
       })
       .catch(() => null);
   }, [stations.length, preselectedStationId, locationName]);
+
+  // Service worker for public shell offline cache + online/offline awareness
+  useEffect(() => {
+    setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+      navigator.serviceWorker.register('/sw.js').catch(() => null);
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Restore a user-scoped local draft once
+  useEffect(() => {
+    if (draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+    const draft = loadDraft(draftScope);
+    if (!draft) return;
+    if (draft.category === 'air' || draft.category === 'waste' || draft.category === 'noise' || draft.category === 'water') setCategory(draft.category);
+    if (draft.title) { setTitle(draft.title); setTitleEdited(true); }
+    if (draft.description) setDescription(draft.description);
+    if (draft.observedAt) setObservedAt(draft.observedAt);
+    if (draft.locationName) setLocationName(draft.locationName);
+    if (draft.lat !== null && draft.lng !== null) setSelectedCoords({ lat: draft.lat, lng: draft.lng });
+    if (Array.isArray(draft.observationTypes)) setSelectedObs(draft.observationTypes);
+    setDraftSavedAt(draft.savedAt);
+  }, [draftScope]);
+
+  // Save draft locally (no credentials or file bytes) so a reload/offline trip does not lose the report
+  useEffect(() => {
+    if (receipt || submitting) return;
+    if (!title.trim() && !description.trim() && !locationName.trim() && selectedObs.length === 0) return;
+    const now = new Date().toISOString();
+    saveDraft(draftScope, {
+      category,
+      title,
+      description,
+      observedAt,
+      locationName,
+      lat: selectedCoords?.lat ?? null,
+      lng: selectedCoords?.lng ?? null,
+      observationTypes: selectedObs,
+      savedAt: now,
+    });
+    setDraftSavedAt(now);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category, title, description, observedAt, locationName, selectedCoords, selectedObs, receipt, submitting, draftScope]);
+
+  async function runPhotoAssist() {
+    if (!selectedFile || assistBusy) return;
+    setAssistBusy(true);
+    setAssist(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      const res = await api<typeof assist>('/api/ai/image-assist', { method: 'POST', body: fd });
+      setAssist(res);
+    } catch (err) {
+      setAssist({ unavailable: true, reason: (err as Error).message || 'Photo assistance unavailable.' });
+    } finally {
+      setAssistBusy(false);
+    }
+  }
+
+  async function checkNearby() {
+    if (!selectedCoords || similarBusy) return;
+    setSimilarBusy(true);
+    try {
+      const res = await api<{ suggestions: { id: string; title: string; status: string; kind: string; metres: number; hours: number }[] }>('/api/incidents/similar', {
+        method: 'POST',
+        body: JSON.stringify({
+          category,
+          observedAt: observedAt ? new Date(observedAt).toISOString() : new Date().toISOString(),
+          lat: selectedCoords.lat,
+          lng: selectedCoords.lng,
+          observationTypes: selectedObs,
+          description,
+        }),
+      });
+      setSimilar(res.suggestions || []);
+    } catch {
+      setSimilar([]);
+    } finally {
+      setSimilarBusy(false);
+    }
+  }
 
   const activeCategoryMeta = CATEGORIES.find((c) => c.id === category) || CATEGORIES[0];
 
@@ -214,6 +327,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
           locationName: locationName.trim(),
           lat: selectedCoords?.lat ?? null,
           lng: selectedCoords?.lng ?? null,
+          submissionId,
         }),
       });
 
@@ -221,26 +335,26 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
         throw new Error('Server did not return a valid case ID.');
       }
 
-      // Attach private photo AFTER case creation (only for signed-in users with storage configured)
+      // Attach private photo AFTER case creation with staged validation
       let uploadWarning: string | null = null;
       if (selectedFile) {
         if (isDemoSession) {
-          uploadWarning = 'Photo upload is not available in demo mode.';
+          uploadWarning = 'Local preview only: demo photos are not uploaded to real storage.';
         } else if (!user || !accessToken) {
           uploadWarning =
-            'Your report was saved without the attachment. Sign in to attach private evidence files to a case.';
+            'Photo saved as pending on this device. Sign in and claim this report to upload it privately.';
         } else {
           try {
-            const fd = new FormData();
-            fd.append('file', selectedFile);
-            fd.append('incidentId', created.id);
-            await api('/api/evidence', { method: 'POST', body: fd });
+            await uploadEvidenceFile(selectedFile, created.id, 'report');
           } catch (uploadErr) {
             uploadWarning = `Report saved, but photo upload failed: ${(uploadErr as Error).message}`;
           }
         }
       }
 
+      clearDraft(draftScope);
+      setDraftSavedAt(null);
+      setSubmissionId(typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `sub-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       setReceipt({ id: created.id, claimToken: created.claimToken, uploadWarning });
 
       if (user && !uploadWarning) {
@@ -254,13 +368,10 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
   }
 
   async function handleRetryUpload() {
-    if (!receipt || !selectedFile || retryingUpload) return;
+    if (!receipt || !selectedFile || retryingUpload || !user || isDemoSession) return;
     setRetryingUpload(true);
     try {
-      const fd = new FormData();
-      fd.append('file', selectedFile);
-      fd.append('incidentId', receipt.id);
-      await api('/api/evidence', { method: 'POST', body: fd });
+      await uploadEvidenceFile(selectedFile, receipt.id, 'report');
       setSelectedFile(null);
       setReceipt({ ...receipt, uploadWarning: null });
     } catch (uploadErr) {
@@ -366,9 +477,20 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
         </p>
       </div>
 
+      {!isOnline && (
+        <div role="status" className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          You are offline. Your draft is saved on this device. Reconnect and press Submit Report to send it; the same operation ID prevents duplicate reports.
+        </div>
+      )}
+      {draftSavedAt && isOnline && (
+        <div className="mb-4 text-[11px] text-[#6B8076] flex items-center justify-between gap-2">
+          <span>Draft saved locally on this device at {new Date(draftSavedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}.</span>
+          <button type="button" onClick={() => { clearDraft(draftScope); setDraftSavedAt(null); }} className="underline font-semibold text-[#087C68]">Clear draft</button>
+        </div>
+      )}
       {error && (
         <div role="alert" className="mb-5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-          {error}
+          {error} Your draft is kept locally so you can retry without retyping.
         </div>
       )}
 
@@ -449,6 +571,31 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             onClear={() => handleLocationTextChange('')}
             selectedCoords={selectedCoords}
           />
+          {user && !isDemoSession && selectedCoords && (
+            <div className="mt-2 text-xs">
+              <button type="button" onClick={checkNearby} disabled={similarBusy} className="px-3 py-1.5 rounded-full border border-[#D5E1DA] font-semibold text-[#103C32] hover:bg-[#F3F8F5] disabled:opacity-50">
+                {similarBusy ? 'Checking nearby reports…' : 'Check for a nearby duplicate or repeat report'}
+              </button>
+              {similar && (
+                <div role="status" className="mt-2 rounded-xl bg-[#F7FAF8] border border-[#E3EBE5] p-3 space-y-1.5">
+                  {similar.length === 0 ? (
+                    <div className="text-[#5B7066]">No similar open or recent report was found within the matching rules. You can still submit.</div>
+                  ) : (
+                    <>
+                      <div className="text-[#5B7066]">Possible match — review before submitting so you do not create a duplicate. You can still submit a separate report.</div>
+                      {similar.map((s) => (
+                        <div key={s.id} className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#103C32]">{s.title}</span>
+                          <span className="text-[#5B7066]">{s.kind} · about {s.metres} m away · {s.status.replace('_', ' ')}</span>
+                          <Link href={`/cases/${encodeURIComponent(s.id)}`} className="underline font-semibold text-[#087C68]">Open case</Link>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {nearestStation && category === 'air' && (
             <p className="text-[11px] text-[#5B7066] mt-1.5">
               Nearby baseline context: <strong>{nearestStation.name}</strong> ({nearestStation.city}, {nearestStation.state}
@@ -513,6 +660,9 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             placeholder="Describe what you saw, duration, smell, colour, wind direction, or landmarks..."
             className="w-full px-3.5 py-2.5 text-sm bg-white border border-stone-300 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#103C32]/20 focus:border-[#103C32]"
           />
+          <div className="mt-2">
+            <VoiceInput onTranscript={(text) => setDescription(text.slice(0, 2000))} />
+          </div>
         </div>
 
         {/* Optional collapsible measurement fields */}
@@ -617,15 +767,64 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             4. Photo Evidence (optional)
           </span>
           {isDemoSession ? (
-            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#4A5F55]">
-              Photo upload is not available in demo mode
-            </div>
+            <PhotoUpload
+              onFileSelected={setSelectedFile}
+              disabled={submitting}
+              localOnly
+              localOnlyMessage="Demo mode keeps a local preview only and uploads nothing to real storage."
+            />
           ) : !user ? (
-            <div className="rounded-xl border border-[#D8E2DC] bg-[#F7FAF8] px-4 py-3 text-xs text-[#4A5F55]">
-              Sign in to attach photo evidence. Guest reports can still be submitted without a photo.
-            </div>
+            <>
+              <PhotoUpload
+                onFileSelected={setSelectedFile}
+                disabled={submitting}
+                localOnly
+                localOnlyMessage="Pending local photo: saved on this device. Sign in and claim this report, then upload from the case page."
+              />
+              {selectedFile && (
+                <p className="text-[11px] text-amber-800 mt-1">
+                  Pending local photo: {selectedFile.name}. It will not be uploaded automatically as a guest.
+                </p>
+              )}
+            </>
           ) : (
-            <PhotoUpload onFileSelected={setSelectedFile} disabled={submitting} />
+            <>
+              <PhotoUpload onFileSelected={(f) => { setSelectedFile(f); setAssist(null); }} disabled={submitting} />
+              {selectedFile && (
+                <div className="mt-2 space-y-2">
+                  <button type="button" onClick={runPhotoAssist} disabled={assistBusy} className="px-3 py-1.5 rounded-full border border-[#D5E1DA] text-xs font-semibold text-[#103C32] hover:bg-[#F3F8F5] disabled:opacity-50">
+                    {assistBusy ? 'Checking visible indicators…' : 'Optional: check visible indicators (AI)'}
+                  </button>
+                  {assist && (
+                    <div role="status" className="rounded-xl bg-[#F7FAF8] border border-[#E3EBE5] p-3 text-xs space-y-1.5">
+                      {assist.unavailable ? (
+                        <div className="text-[#5B7066]">Photo assistance unavailable: {assist.reason}</div>
+                      ) : (
+                        <>
+                          <div className="text-[#5B7066]">Suggestions only. It never estimates pollution levels, chemical identity or responsibility.</div>
+                          {assist.visibleIndicators && assist.visibleIndicators.length > 0 && (
+                            <div><span className="font-semibold">Visible:</span> {assist.visibleIndicators.join(', ')}</div>
+                          )}
+                          {assist.proposedCategory && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span><span className="font-semibold">Suggested category:</span> {assist.proposedCategory}</span>
+                              <button type="button" onClick={() => handleCategoryChange(assist.proposedCategory as IncidentCategory)} className="underline font-semibold text-[#087C68]">Use category</button>
+                              <button type="button" onClick={() => setAssist({ ...assist, proposedCategory: null })} className="underline text-[#5B7066]">Dismiss</button>
+                            </div>
+                          )}
+                          {assist.uncertainObservations && assist.uncertainObservations.length > 0 && (
+                            <div className="text-[#5B7066]">Uncertain: {assist.uncertainObservations.join('; ')}</div>
+                          )}
+                          {assist.imageQuality && !assist.imageQuality.ok && (
+                            <div className="text-amber-800">Image quality: {assist.imageQuality.issues.join('; ')}</div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
 

@@ -18,6 +18,14 @@ const ServerEnvSchema = z.object({
   HF_MODEL: z.string().default('openai/gpt-oss-120b'),
   TAVILY_API_KEY: z.string().optional(),
   GEOAPIFY_API_KEY: z.string().optional(),
+  CRON_SECRET: z.string().optional(),
+  VISION_MODEL: z.string().optional(),
+  MAP_MIN_GROUP_SIZE: z.string().optional(),
+  CHAT_MAX_TOKENS: z.string().optional(),
+  CHAT_TIMEOUT_MS: z.string().optional(),
+  DEMO_RESET_SECRET: z.string().optional(),
+  DEMO_SUPABASE_URL: z.string().optional(),
+  DEMO_SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

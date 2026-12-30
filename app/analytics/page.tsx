@@ -27,6 +27,23 @@ function AnalyticsPageInner() {
   const [stateFilter, setStateFilter] = useState<string>(urlState);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [publicStats, setPublicStats] = useState<{
+    rangeDays: number;
+    denominator: number;
+    submitted: number;
+    unresolved: number;
+    independentlyConfirmed: number;
+    residentConfirmed: number;
+    disputed: number;
+    overdue: number;
+    followUpRecurrence: number;
+    administrativeClosures: number;
+    medianResponseMinutes: number | null;
+    medianResolutionHours: number | null;
+    satisfactionVoluntary: number | null;
+    coverage: { limitedData: boolean };
+    wards: { ward: string; submitted: number; unresolved: number; independentlyConfirmed: number; overdue: number }[];
+  } | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -55,6 +72,12 @@ function AnalyticsPageInner() {
 
   useEffect(() => {
     load();
+    fetch('/api/analytics/public?days=90')
+      .then((r) => r.json())
+      .then((j) => {
+        if (j?.success && j.data) setPublicStats(j.data);
+      })
+      .catch(() => null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -191,6 +214,40 @@ function AnalyticsPageInner() {
               <div className="text-xs text-[#7A8F86]">From {incidents.length} recent public records</div>
             </Card>
           </div>
+
+          {publicStats && (
+            <Card className="p-5 space-y-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#103C32]">Public accountability ({publicStats.rangeDays} days)</h2>
+                <p className="text-xs text-[#6B8076]">
+                  Non-demo cases only · denominator {publicStats.denominator} submitted · sparse wards (&lt;3 cases) suppressed. Administrative closures are separated from resident confirmations.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Unresolved</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.unresolved}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Independently confirmed</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.independentlyConfirmed}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Resident disputed</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.disputed}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Overdue first response</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.overdue}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Follow-up after dispute</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.followUpRecurrence}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Median response</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.medianResponseMinutes !== null ? `${Math.round(publicStats.medianResponseMinutes)} min` : 'No data'}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Median resolution</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.medianResolutionHours !== null ? `${Math.round(publicStats.medianResolutionHours)} h` : 'No data'}</div></div>
+                <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Voluntary satisfaction</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.satisfactionVoluntary !== null ? `${Math.round(publicStats.satisfactionVoluntary * 100)}%` : 'No data'}</div></div>
+              </div>
+              {publicStats.coverage.limitedData && <p className="text-[11px] text-amber-800">Limited data: fewer than 5 cases in the window.</p>}
+              {publicStats.wards.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead><tr className="text-left text-[#5B7066] border-b border-[#E9EFEA]"><th className="py-1.5">Ward / area</th><th className="py-1.5">Submitted</th><th className="py-1.5">Unresolved</th><th className="py-1.5">Confirmed</th><th className="py-1.5">Overdue</th></tr></thead>
+                    <tbody className="divide-y divide-[#F0F4F1]">
+                      {publicStats.wards.map((w) => (
+                        <tr key={w.ward}><td className="py-1.5 text-[#103C32]">{w.ward}</td><td className="py-1.5 tabular-nums">{w.submitted}</td><td className="py-1.5 tabular-nums">{w.unresolved}</td><td className="py-1.5 tabular-nums">{w.independentlyConfirmed}</td><td className="py-1.5 tabular-nums">{w.overdue}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
 
           <Card className="p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

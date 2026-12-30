@@ -16,28 +16,32 @@ function isSameOriginRelative(path: string): boolean {
   return path.startsWith('/') && !path.startsWith('//');
 }
 
+/** Builds headers with a freshly read Supabase bearer token for real same-origin calls (demo cookies travel automatically). */
+export async function getAuthHeaders(extra?: HeadersInit): Promise<Headers> {
+  const supabase = getBrowserSupabase();
+  const headers = new Headers(extra);
+  if (supabase && !headers.has('Authorization')) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      headers.set('Authorization', `Bearer ${session.access_token}`);
+    }
+  }
+  return headers;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!isSameOriginRelative(path)) {
     throw new ApiError('Only same-origin relative API paths are allowed.', 400, 'INVALID_URL');
   }
 
-  const supabase = getBrowserSupabase();
-  const headers = new Headers(init?.headers);
+  const headers = await getAuthHeaders(init?.headers);
 
   // Only set JSON content-type when sending a non-FormData body
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   if (!isFormData && !headers.has('Content-Type') && init?.body !== undefined) {
     headers.set('Content-Type', 'application/json');
-  }
-
-  if (supabase && !headers.has('Authorization')) {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    if (session?.access_token) {
-      headers.set('Authorization', `Bearer ${session.access_token}`);
-    }
   }
 
   const res = await fetch(path, {

@@ -128,6 +128,26 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Idempotent retry by the same operation ID and verified owner only
+  if (parsed.data.submissionId) {
+    const dbCheck = getDbClient();
+    if (dbCheck) {
+      const { data: existing } = await dbCheck
+        .from('incidents')
+        .select('*')
+        .eq('submission_id', parsed.data.submissionId)
+        .limit(1)
+        .maybeSingle();
+      if (existing) {
+        const row = existing as { id: string; reporter_id?: string | null };
+        if (row.reporter_id === reporterId) {
+          return ok({ id: row.id, submissionId: parsed.data.submissionId }, 'Already submitted', 200);
+        }
+        return fail('This submission ID is already used by another report.', 409, 'CONFLICT');
+      }
+    }
+  }
+
   try {
     const incident = await createIncident({
       ...parsed.data,

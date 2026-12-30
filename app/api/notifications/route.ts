@@ -3,6 +3,8 @@ import { ok, fail } from '@/lib/response';
 import { DbError, listUserNotifications, markNotificationsRead } from '@/lib/db';
 import { getDemoOrAuthUser } from '@/lib/auth';
 import { demoListNotifications, demoMarkNotificationsRead } from '@/lib/demo/store';
+import { listAlerts, markAlertsRead } from '@/lib/vd';
+import type { NotificationItem } from '@/lib/types';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +19,20 @@ export async function GET(req: NextRequest) {
 
   try {
     const data = await listUserNotifications(user.id);
-    return ok(data);
+    const alerts = await listAlerts(user.id).catch(() => []);
+    const alertItems: NotificationItem[] = alerts.map((a) => ({
+      id: a.id,
+      incidentId: '',
+      incidentTitle: a.kind.replace(/_/g, ' '),
+      kind: a.kind,
+      message: a.message,
+      createdAt: a.createdAt,
+      read: Boolean(a.readAt),
+    }));
+    if (alertItems.length === 0) return ok(data);
+    const merged = [...data.items, ...alertItems].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 40);
+    const unreadAlertCount = alertItems.filter((a) => !a.read).length;
+    return ok({ items: merged, unreadCount: data.unreadCount + unreadAlertCount, schemaReady: data.schemaReady });
   } catch (err) {
     if (err instanceof DbError) return fail(err.message, err.status, err.code);
     logger.error('Failed to list notifications', { error: err instanceof Error ? err.message : String(err) });
@@ -66,6 +81,7 @@ export async function PATCH(req: NextRequest) {
 
   try {
     await markNotificationsRead(user.id, markAll ? undefined : ids);
+    await markAlertsRead(user.id, markAll ? undefined : ids).catch(() => null);
     return ok({ updated: true, ...(await listUserNotifications(user.id)) });
   } catch (err) {
     if (err instanceof DbError) return fail(err.message, err.status, err.code);

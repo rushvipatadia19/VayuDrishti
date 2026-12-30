@@ -1,186 +1,121 @@
-import crypto from 'crypto';
 import { NextRequest } from 'next/server';
+import crypto from 'node:crypto';
 import { ok } from '@/lib/response';
-import { safeHttpUrl } from '@/lib/safeUrl';
 import { logger } from '@/lib/logger';
+import { listBulletins, saveBulletin } from '@/lib/vd';
+import { PIB_FEEDS, parseRss, type NewsItem } from '@/lib/bulletins';
 
-export interface NewsItem {
-  id: string;
-  title: string;
-  description: string;
-  url: string;
-  publishedAt: string;
-  source: string;
-  category: string;
-  locationName: string | null;
-  lat: number | null;
-  lng: number | null;
-  isInferredLocation: boolean;
-}
+export type { NewsItem };
+export const dynamic = 'force-dynamic';
 
-const KNOWN_INDIAN_LOCATIONS: { name: string; lat: number; lng: number }[] = [
-  { name: 'Delhi', lat: 28.6139, lng: 77.209 },
-  { name: 'NCR', lat: 28.6139, lng: 77.209 },
-  { name: 'Mumbai', lat: 19.076, lng: 72.8777 },
-  { name: 'Kolkata', lat: 22.5726, lng: 88.3639 },
-  { name: 'Chennai', lat: 13.0827, lng: 80.2707 },
-  { name: 'Bengaluru', lat: 12.9716, lng: 77.5946 },
-  { name: 'Hyderabad', lat: 17.385, lng: 78.4867 },
-  { name: 'Ahmedabad', lat: 23.0225, lng: 72.5714 },
-  { name: 'Pune', lat: 18.5204, lng: 73.8567 },
-  { name: 'Jaipur', lat: 26.9124, lng: 75.7873 },
-  { name: 'Lucknow', lat: 26.8467, lng: 80.9462 },
-  { name: 'Kanpur', lat: 26.4499, lng: 80.3319 },
-  { name: 'Punjab', lat: 31.1471, lng: 75.3412 },
-  { name: 'Haryana', lat: 29.0588, lng: 76.0856 },
-  { name: 'Uttar Pradesh', lat: 26.8467, lng: 80.9462 },
-  { name: 'Maharashtra', lat: 19.7515, lng: 75.7139 },
-  { name: 'Gujarat', lat: 22.2587, lng: 71.1924 },
-  { name: 'Indore', lat: 22.7196, lng: 75.8577 },
-  { name: 'Bhopal', lat: 23.2599, lng: 77.4126 },
-  { name: 'Patna', lat: 25.5941, lng: 85.1376 },
-  { name: 'Varanasi', lat: 25.3176, lng: 82.9739 },
-  { name: 'Agra', lat: 27.1767, lng: 78.0081 },
-];
-
-// Air-quality-specific keywords only (avoids unrelated releases matching "green"/"climate")
-const AIR_ENV_KEYWORDS = [
-  'air quality',
-  'air pollution',
-  'aqi',
-  'pm2.5',
-  'pm10',
-  'cpcb',
-  'smog',
-  'stubble burning',
-  'caqm',
-  'grap',
-  'ncap',
-  'clean air',
-  'emission standard',
-  'industrial emission',
-];
-
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ');
-}
-
-function extractTag(xml: string, tag: string): string {
-  const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
-  if (!match) return '';
-  let content = match[1].trim();
-  const cdata = content.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i);
-  if (cdata) {
-    content = cdata[1].trim();
-  }
-  return decodeEntities(content.replace(/<[^>]+>/g, '').trim());
-}
-
-function parseRssFeed(xml: string): NewsItem[] {
-  const items: NewsItem[] = [];
-  const seenIds = new Set<string>();
-  const itemMatches = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
-
-  for (const itemXml of itemMatches) {
-    const title = extractTag(itemXml, 'title');
-    const description = extractTag(itemXml, 'description');
-    const rawLink = extractTag(itemXml, 'link');
-    const pubDateStr = extractTag(itemXml, 'pubDate');
-
-    if (!title) continue;
-    const url = safeHttpUrl(rawLink);
-    if (!url) continue;
-
-    const fullText = `${title} ${description}`.toLowerCase();
-    const isRelevant = AIR_ENV_KEYWORDS.some((kw) => fullText.includes(kw));
-    if (!isRelevant) continue;
-
-    let locationName: string | null = null;
-    let lat: number | null = null;
-    let lng: number | null = null;
-    let isInferredLocation = false;
-
-    for (const loc of KNOWN_INDIAN_LOCATIONS) {
-      const regex = new RegExp(`\\b${loc.name}\\b`, 'i');
-      if (regex.test(fullText)) {
-        locationName = loc.name;
-        lat = loc.lat;
-        lng = loc.lng;
-        isInferredLocation = true;
-        break;
-      }
-    }
-
-    let publishedAt = new Date().toISOString();
-    if (pubDateStr) {
-      const parsedDate = new Date(pubDateStr);
-      if (!Number.isNaN(parsedDate.getTime())) {
-        publishedAt = parsedDate.toISOString();
-      }
-    }
-
-    // Hash the URL to avoid colliding base64 title prefixes
-    const id = `pib-${crypto.createHash('sha256').update(url).digest('hex').slice(0, 16)}`;
-    if (seenIds.has(id)) continue;
-    seenIds.add(id);
-
-    items.push({
-      id,
-      title,
-      description: description.slice(0, 300) + (description.length > 300 ? '...' : ''),
-      url,
-      publishedAt,
-      source: 'Press Information Bureau (PIB)',
-      category: 'Government Notification',
-      locationName,
-      lat,
-      lng,
-      isInferredLocation,
-    });
-  }
-
-  return items;
-}
-
-const FAILURE_COOLDOWN_MS = 5 * 60_000;
+// Last valid archive kept in memory so a provider outage never empties the cache.
+let lastValidItems: NewsItem[] = [];
 let lastFailureAt = 0;
+let lastDiagnostics = { checkedAt: 0, feeds: [] as { url: string; ok: boolean; count: number; status?: number }[] };
 
-export async function GET(_req: NextRequest) {
-  if (lastFailureAt && Date.now() - lastFailureAt < FAILURE_COOLDOWN_MS) {
-    return ok([] as NewsItem[], 'PIB feed unavailable');
-  }
+function bulletinToNewsItem(b: Awaited<ReturnType<typeof listBulletins>>[number]): NewsItem {
+  return {
+    id: `pib-${crypto.createHash('sha256').update(b.sourceUrl).digest('hex').slice(0, 16)}`,
+    title: b.title,
+    description: b.description || '',
+    url: b.sourceUrl,
+    publishedAt: b.publishedAt,
+    source: b.sourceName,
+    category: b.category,
+    locationName: b.locationName,
+    lat: b.lat,
+    lng: b.lng,
+    isInferredLocation: b.isInferredLocation,
+    origin: b.origin,
+    retrievedAt: b.retrievedAt,
+  };
+}
 
-  const pibFeedUrl = 'https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=6';
-
+async function fetchFeed(feed: { url: string; name: string }): Promise<{ items: NewsItem[]; status?: number }> {
   try {
-    const res = await fetch(pibFeedUrl, {
-      headers: {
-        'User-Agent': 'VayuDrishti-Environmental-Intelligence/1.0',
-        Accept: 'application/rss+xml, application/xml, text/xml',
-      },
-      next: { revalidate: 900 },
-      signal: AbortSignal.timeout(6000),
+    const res = await fetch(feed.url, {
+      headers: { 'User-Agent': 'VayuDrishti-Environmental-Intelligence/1.0', Accept: 'application/rss+xml, application/xml, text/xml' },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
     });
-
-    if (!res.ok) {
-      lastFailureAt = Date.now();
-      logger.warn('PIB RSS feed returned non-OK status', { status: res.status });
-      return ok([] as NewsItem[], 'PIB feed unavailable');
-    }
-
-    lastFailureAt = 0;
-    const xml = await res.text();
-    const parsed = parseRssFeed(xml).slice(0, 15);
-    return ok(parsed);
-  } catch (err) {
-    lastFailureAt = Date.now();
-    logger.warn('PIB RSS feed fetch failed', { error: (err as Error).message });
-    return ok([] as NewsItem[], 'PIB feed unavailable');
+    if (!res.ok) return { items: [], status: res.status };
+    const xml = (await res.text()).slice(0, 1_500_000);
+    return { items: parseRss(xml, feed.url, feed.name) };
+  } catch {
+    return { items: [] };
   }
+}
+
+/**
+ * GET /api/news
+ * 1. Serves genuine cached bulletins from vd_bulletins.
+ * 2. On first run or empty archive, reads allowlisted official PIB RSS feeds (no API key),
+ *    validates sources/dates and caches valid items. Never deletes the cache on an empty refresh
+ *    and never invents a publication date.
+ */
+export async function GET(_req: NextRequest) {
+  // 1) Cached bulletins (admin-verified archive, imported PIB releases, or previously cached RSS)
+  try {
+    const rows = await listBulletins(60);
+    if (rows.length > 0) {
+      const items = rows.map(bulletinToNewsItem);
+      lastValidItems = items;
+      return ok(items);
+    }
+  } catch {
+    // fall through to RSS
+  }
+
+  // 2) Official RSS feeds when the archive is empty
+  if (lastFailureAt && Date.now() - lastFailureAt < 2 * 60_000 && lastValidItems.length > 0) {
+    return ok(lastValidItems, 'Cached bulletins (feed temporarily unavailable)');
+  }
+
+  const feedResults = await Promise.all(PIB_FEEDS.map((f) => fetchFeed(f).then((r) => ({ feed: f, ...r }))));
+  lastDiagnostics = {
+    checkedAt: Date.now(),
+    feeds: feedResults.map((r) => ({ url: r.feed.url, ok: r.items.length > 0, count: r.items.length, status: r.status })),
+  };
+
+  const merged: NewsItem[] = [];
+  const seen = new Set<string>();
+  for (const r of feedResults) {
+    for (const item of r.items) {
+      if (seen.has(item.url)) continue;
+      seen.add(item.url);
+      merged.push(item);
+    }
+  }
+  merged.sort((a, b) => (b.publishedAt ? Date.parse(b.publishedAt) : 0) - (a.publishedAt ? Date.parse(a.publishedAt) : 0));
+
+  if (merged.length > 0) {
+    lastFailureAt = 0;
+    lastValidItems = merged.slice(0, 60);
+    // Best-effort cache of validated official RSS rows; never required for serving.
+    await Promise.all(
+      lastValidItems.slice(0, 40).map((item) =>
+        saveBulletin({
+          sourceUrl: item.url,
+          sourceName: item.source,
+          title: item.title,
+          description: item.description,
+          category: item.category,
+          publishedAt: item.publishedAt,
+          locationName: item.locationName,
+          lat: item.lat,
+          lng: item.lng,
+          isInferredLocation: item.isInferredLocation,
+          origin: 'rss',
+        }).catch(() => null)
+      )
+    );
+    return ok(lastValidItems);
+  }
+
+  lastFailureAt = Date.now();
+  logger.warn('No PIB bulletins available from archive or feed', { feeds: lastDiagnostics.feeds.map((f) => ({ status: f.status, count: f.count })) });
+  if (lastValidItems.length > 0) {
+    return ok(lastValidItems, 'Cached bulletins (refresh failed; showing last valid archive)');
+  }
+  return ok([], 'No verified bulletins are available right now. An administrator can import an official PIB release URL in Admin.');
 }

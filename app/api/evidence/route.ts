@@ -3,26 +3,23 @@ import { NextRequest } from 'next/server';
 import { ok, fail } from '@/lib/response';
 import { getAdminSupabase } from '@/lib/supabase/server';
 import { getServerEnv } from '@/lib/env';
-import { getAuthenticatedUser } from '@/lib/auth';
+import { getAuthenticatedUser, isOfficerOrAdmin } from '@/lib/auth';
 import { DbError, getIncident, recordCaseEvidence } from '@/lib/db';
+import { validateEvidenceBytes, sanitizeFileName, extForMediaType, MAX_EVIDENCE_BYTES } from '@/lib/evidence';
 import { logger } from '@/lib/logger';
 
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
-const MAX_BYTES = 10 * 1024 * 1024;
+export const runtime = 'nodejs';
+export const maxDuration = 30;
 
-function extForMime(mime: string): string {
-  if (mime === 'image/jpeg') return 'jpg';
-  if (mime === 'image/png') return 'png';
-  if (mime === 'image/webp') return 'webp';
-  return 'pdf';
-}
+const PURPOSES = new Set(['report', 'resolution', 'inspection']);
 
 /**
  * POST /api/evidence
- * Server-mediated private evidence upload to Supabase Storage.
- * Validates MIME type, size, and ownership; writes randomized storage key; stores metadata only.
+ * Small-file private upload path (multipart). Large files use POST /api/evidence/intent + finalize.
+ * Validates signature, dimensions, size, strips EXIF/geotag metadata, then stores metadata.
  */
 export async function POST(req: NextRequest) {
+  const requestId = randomUUID().slice(0, 8);
   const user = await getAuthenticatedUser(req);
   if (!user) {
     return fail('Please sign in to upload private evidence files.', 401, 'UNAUTHORIZED');
@@ -31,6 +28,11 @@ export async function POST(req: NextRequest) {
   const adminDb = getAdminSupabase();
   if (!adminDb) {
     return fail('Private evidence storage is not configured on the server.', 503, 'UNAVAILABLE');
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > MAX_EVIDENCE_BYTES + 64 * 1024) {
+    return fail('Upload is too large for the direct route. Use the signed upload path.', 413, 'PAYLOAD_TOO_LARGE');
   }
 
   let formData: FormData;
@@ -42,101 +44,55 @@ export async function POST(req: NextRequest) {
 
   const file = formData.get('file');
   const incidentId = String(formData.get('incidentId') ?? '').trim();
+  const purposeRaw = String(formData.get('purpose') ?? 'report').trim();
+  const purposes = purposeRaw === 'resolution' || purposeRaw === 'inspection' ? purposeRaw : 'report';
 
+  if (!PURPOSES.has(purposes)) {
+    return fail('Invalid upload purpose.', 400, 'VALIDATION');
+  }
   if (!(file instanceof File)) {
     return fail('Missing file field.', 400, 'VALIDATION');
   }
   if (!incidentId) {
     return fail('incidentId is required to attach evidence.', 400, 'VALIDATION');
   }
-  if (!ALLOWED_MIME.has(file.type)) {
-    return fail('Unsupported file type. Allowed: JPEG, PNG, WebP, or PDF.', 400, 'VALIDATION');
-  }
-  if (file.size <= 0 || file.size > MAX_BYTES) {
-    return fail('File must be between 1 byte and 10 MB.', 400, 'VALIDATION');
+  if (purposes === 'resolution' && user.role === 'resident') {
+    return fail('Only assigned staff can upload after-photo resolution proof.', 403, 'FORBIDDEN');
   }
 
   let existing: Awaited<ReturnType<typeof getIncident>>;
   try {
     existing = await getIncident(incidentId);
   } catch (err) {
-    if (err instanceof DbError) {
-      return fail(err.message, err.status, err.code);
-    }
-    logger.error('Failed to look up incident for evidence upload', {
-      incidentId,
-      error: err instanceof Error ? err.message : String(err),
-    });
+    if (err instanceof DbError) return fail(err.message, err.status, err.code);
+    logger.error('Failed to look up incident for evidence upload', { requestId, error: (err as Error).message });
     return fail('Failed to verify incident.', 500, 'INTERNAL');
   }
-  if (!existing) {
-    return fail('Incident not found.', 404, 'NOT_FOUND');
-  }
-  const isAllowed =
-    user.role === 'officer' ||
-    user.role === 'admin' ||
-    (existing.incident.reporterId && existing.incident.reporterId === user.id);
+  if (!existing) return fail('Incident not found.', 404, 'NOT_FOUND');
 
-  if (!isAllowed) {
-    return fail('Forbidden: You cannot attach evidence to another user’s case.', 403, 'FORBIDDEN');
+  const isStaff = isOfficerOrAdmin(user.role);
+  const isOwner = Boolean(existing.incident.reporterId && existing.incident.reporterId === user.id);
+  if (!isStaff && !isOwner) {
+    return fail('You cannot attach evidence to another user’s case.', 403, 'FORBIDDEN');
+  }
+
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  const validation = validateEvidenceBytes(rawBytes, file.type, MAX_EVIDENCE_BYTES);
+  if (!validation.ok) {
+    return fail(`${validation.error} (stage: ${validation.stage})`, 400, validation.code);
   }
 
   const env = getServerEnv();
   const bucket = env.SUPABASE_EVIDENCE_BUCKET || 'case-evidence';
-  const storageKey = `${incidentId}/${randomUUID()}.${extForMime(file.type)}`;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  const isPng =
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a;
-  const isWebp =
-    bytes.length >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50;
-  const isPdf =
-    bytes.length >= 5 &&
-    bytes[0] === 0x25 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x44 &&
-    bytes[3] === 0x46 &&
-    bytes[4] === 0x2d;
+  const storageKey = `${incidentId}/${randomUUID()}.${extForMediaType(validation.mediaType)}`;
 
-  const signatureMatches =
-    (file.type === 'image/jpeg' && isJpeg) ||
-    (file.type === 'image/png' && isPng) ||
-    (file.type === 'image/webp' && isWebp) ||
-    (file.type === 'application/pdf' && isPdf);
-
-  if (!signatureMatches) {
-    return fail('File content does not match the declared file type.', 400, 'VALIDATION');
-  }
-
-  const { error: uploadErr } = await adminDb.storage
-    .from(bucket)
-    .upload(storageKey, bytes, {
-      contentType: file.type,
-      upsert: false,
-    });
-
+  const { error: uploadErr } = await adminDb.storage.from(bucket).upload(storageKey, validation.bytes, {
+    contentType: validation.mediaType,
+    upsert: false,
+  });
   if (uploadErr) {
-    return fail(
-      'Storage upload failed. Ensure the private "case-evidence" bucket exists in Supabase.',
-      503,
-      'STORAGE_ERROR'
-    );
+    logger.warn('Evidence storage upload failed', { requestId, stage: 'storage', status: (uploadErr as { statusCode?: string }).statusCode });
+    return fail('Storage upload failed. Check the private case-evidence bucket, MIME rules and quotas.', 503, 'STORAGE_ERROR');
   }
 
   try {
@@ -144,15 +100,16 @@ export async function POST(req: NextRequest) {
       incidentId,
       uploaderId: user.id,
       storageKey,
-      originalName: file.name,
-      mediaType: file.type,
-      sizeBytes: file.size,
+      originalName: sanitizeFileName(file.name),
+      mediaType: validation.mediaType,
+      sizeBytes: validation.sizeBytes,
+      purpose: purposes,
     });
-    return ok(meta, 'Uploaded', 201);
+    return ok({ ...meta, requestId, metadataStripped: validation.metadataStripped }, 'Uploaded', 201);
   } catch (err) {
-    // Clean up orphaned object if metadata save failed
     await adminDb.storage.from(bucket).remove([storageKey]).catch(() => null);
     if (err instanceof DbError) return fail(err.message, err.status, err.code);
-    return fail('Failed to save evidence metadata.', 500, 'INTERNAL');
+    logger.error('Evidence metadata write failed', { requestId, stage: 'metadata' });
+    return fail('Failed to save evidence metadata.', 500, 'METADATA_ERROR');
   }
 }

@@ -32,6 +32,7 @@ export const CreateIncidentSchema = z
       .nullable()
       .optional(),
     evidenceIds: z.array(z.string().trim().min(1).max(100)).max(6).optional(),
+    submissionId: z.string().trim().min(8).max(80).optional(),
   })
   .superRefine((val, ctx) => {
     // Non-air categories must not attach PM2.5 / PM10 pollutant enum values

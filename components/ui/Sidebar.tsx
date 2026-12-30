@@ -167,6 +167,13 @@ function SidebarInner() {
           nested: true,
         },
         {
+          id: 'map',
+          href: '/map',
+          label: 'Environmental map',
+          icon: <Icon d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />,
+          active: pathname === '/map',
+        },
+        {
           id: 'monitoring',
           href: '/monitoring',
           label: 'Monitoring',
@@ -187,6 +194,17 @@ function SidebarInner() {
           icon: <Icon d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />,
           active: pathname === '/report',
         },
+        ...(role === 'admin'
+          ? [
+              {
+                id: 'admin',
+                href: '/admin',
+                label: 'Admin',
+                icon: <Icon d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />,
+                active: pathname === '/admin',
+              },
+            ]
+          : []),
       ]
     : [
         {
@@ -224,10 +242,10 @@ function SidebarInner() {
     : [
         {
           id: 'air-map',
-          href: '/overview#air-map',
-          label: 'Air quality map',
+          href: '/map',
+          label: 'Environmental map',
           icon: <Icon d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />,
-          active: false,
+          active: pathname === '/map',
         },
         {
           id: 'community',

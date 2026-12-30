@@ -364,21 +364,11 @@ export function demoUpdateIncident(
     }
 
     if (patch.status === 'closed') {
-      const incomplete = ws.tasks.filter((t) => t.incidentId === id && t.status !== 'completed');
-      if (incomplete.length > 0) {
-        return {
-          error: `Complete all ${incomplete.length} corrective task(s) before closing this case.`,
-          status: 409,
-          code: 'INCOMPLETE_TASKS',
-        };
-      }
-      const hasAction = ws.events.some((e) => e.incidentId === id && e.kind === 'action');
-      if (!hasAction) {
-        return { error: 'Record at least one corrective action before closing.', status: 409, code: 'ACTION_REQUIRED' };
-      }
-      if (!patch.reason || patch.reason.trim().length < 3) {
-        return { error: 'Provide a resolution note when closing.', status: 409, code: 'REASON_REQUIRED' };
-      }
+      return {
+        error: 'Direct closure is blocked in the demo workspace. Closure needs verified after-photo proof and resident confirmation in the live proof flow.',
+        status: 409,
+        code: 'VERIFIED_RESOLUTION_REQUIRED',
+      };
     }
 
     const from = inc.status;
