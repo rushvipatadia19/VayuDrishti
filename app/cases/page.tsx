@@ -47,7 +47,7 @@ function ResidentReportsView() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="text-[11px] uppercase tracking-[0.16em] text-[#087C68] font-semibold">
+          <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">
             Personal Case History
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#103C32] mt-0.5">My Reports</h1>
@@ -130,7 +130,7 @@ function ResidentReportsView() {
                     <span className={`px-2.5 py-0.5 rounded-full font-semibold capitalize ${statusBadgeCls(inc.status)}`}>
                       {inc.status.replace('_', ' ')}
                     </span>
-                    <span className="uppercase tracking-wider text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32]">
+                    <span className="uppercase tracking-wider text-xs font-semibold px-2 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32]">
                       {inc.category}
                     </span>
                     <span className="text-[#6B8076]">{formatDateOnly(inc.createdAt)}</span>

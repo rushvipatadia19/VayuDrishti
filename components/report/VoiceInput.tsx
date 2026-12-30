@@ -107,7 +107,7 @@ export function VoiceInput({ onTranscript }: VoiceInputProps) {
 
   if (!supported) {
     return (
-      <p className="text-[11px] text-[#6B8076]">
+      <p className="text-xs text-[#6B8076]">
         Voice input is not supported in this browser. Manual text entry is available.
       </p>
     );
@@ -145,11 +145,11 @@ export function VoiceInput({ onTranscript }: VoiceInputProps) {
           </>
         )}
       </div>
-      <label className="flex items-start gap-1.5 text-[11px] text-[#5B7066]">
+      <label className="flex items-start gap-1.5 text-xs text-[#5B7066]">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} disabled={recording} className="mt-0.5 accent-[#103C32]" />
         <span>I consent to microphone use. My browser may send audio to its speech recognition service to produce text.</span>
       </label>
-      {status && <p role="status" className="text-[11px] text-[#4A5F55]">{status}</p>}
+      {status && <p role="status" className="text-xs text-[#4A5F55]">{status}</p>}
     </div>
   );
 }

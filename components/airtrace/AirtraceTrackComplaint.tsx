@@ -45,7 +45,7 @@ export function AirtraceTrackComplaint() {
   return (
     <section id="track" className="py-24 bg-[#1b412c] text-[#f5f5e9] border-t border-[#235338]">
       <div className="max-w-4xl mx-auto px-6 lg:px-12">
-        <div className="text-[11px] font-bold tracking-[0.25em] text-[#d7e5d0] uppercase font-mono mb-3">
+        <div className="text-xs font-bold tracking-[0.25em] text-[#d7e5d0] uppercase font-mono mb-3">
           TRACK MY COMPLAINT
         </div>
 

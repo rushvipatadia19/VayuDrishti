@@ -86,7 +86,7 @@ export function NightMapSection({ onReportHere }: NightMapSectionProps) {
         {/* Heading */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl">
-            <div className="text-[11px] uppercase tracking-[0.22em] text-[#FFAB79] font-medium mb-3">
+            <div className="text-xs uppercase tracking-[0.22em] text-[#FFAB79] font-medium mb-3">
               Environmental intelligence · Real station data
             </div>
             <h2 className="vayu-section-title vayu-serif">
@@ -167,7 +167,7 @@ export function NightMapSection({ onReportHere }: NightMapSectionProps) {
                             <div className="text-sm font-semibold tabular-nums">
                               {s.aqi !== null ? `AQI ${s.aqi}` : '—'}
                             </div>
-                            <div className="text-[11px] text-[#F5F5ED]/65">{band.label}</div>
+                            <div className="text-xs text-[#F5F5ED]/65">{band.label}</div>
                           </div>
                         </button>
                       );
@@ -223,11 +223,11 @@ export function NightMapSection({ onReportHere }: NightMapSectionProps) {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                      <div className="text-[11px] text-[#F5F5ED]/60">PM-based AQI</div>
+                      <div className="text-xs text-[#F5F5ED]/60">PM-based AQI</div>
                       <div className="text-2xl font-bold tabular-nums text-white mt-0.5">
                         {selectedStation.aqi ?? '—'}
                       </div>
-                      <div className="text-[11px] text-[#FFAB79]">{selectedBand.label}</div>
+                      <div className="text-xs text-[#FFAB79]">{selectedBand.label}</div>
                     </div>
                     <div className="p-3 rounded-xl bg-white/5 border border-white/10 space-y-1">
                       <div className="flex justify-between text-xs">
@@ -270,7 +270,7 @@ export function NightMapSection({ onReportHere }: NightMapSectionProps) {
         <div id="community-reports" className="pt-12 border-t border-white/10 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="text-[11px] uppercase tracking-[0.2em] text-[#FFAB79] font-medium">
+              <div className="text-xs uppercase tracking-[0.2em] text-[#FFAB79] font-medium">
                 Community reports
               </div>
               <h3 className="vayu-serif text-3xl sm:text-4xl text-[#F5F5ED] mt-1">
@@ -297,7 +297,7 @@ export function NightMapSection({ onReportHere }: NightMapSectionProps) {
                   href={`/cases/${encodeURIComponent(inc.id)}`}
                   className="rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-white/[0.08] p-5 flex flex-col gap-2.5 transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-[#F5F5ED]/60">
+                  <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wider text-[#F5F5ED]/60">
                     <span>{inc.pollutant ?? inc.category}</span>
                     <span className="px-2 py-0.5 rounded-full bg-white/10 text-[#F5F5ED] capitalize">
                       {inc.status.replace('_', ' ')}

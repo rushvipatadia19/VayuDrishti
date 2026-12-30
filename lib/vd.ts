@@ -937,3 +937,33 @@ export async function escalatePendingResolutions(): Promise<{ reminded: number }
   }
   return { reminded };
 }
+
+/**
+ * Deletes expired officer ID card files from the private officer-ids bucket
+ * once purge_after has passed, and clears object_key in vd_officer_requests.
+ */
+export async function purgeExpiredOfficerCards(): Promise<{ checked: number; purged: number }> {
+  const db = vdDb();
+  if (!db) return { checked: 0, purged: 0 };
+  const nowIso = new Date().toISOString();
+  const { data, error } = await db
+    .from('vd_officer_requests')
+    .select('id, object_key')
+    .not('object_key', 'is', null)
+    .not('purge_after', 'is', null)
+    .lte('purge_after', nowIso)
+    .limit(100);
+  if (error || !data) return { checked: 0, purged: 0 };
+  const rows = data as { id: string; object_key: string }[];
+  let purged = 0;
+  for (const row of rows) {
+    const rm = await db.storage.from('officer-ids').remove([row.object_key]);
+    if (!rm.error) {
+      await db.from('vd_officer_requests').update({ object_key: null }).eq('id', row.id);
+      purged += 1;
+    } else {
+      logger.warn('Failed to purge expired officer ID card', { requestId: row.id });
+    }
+  }
+  return { checked: rows.length, purged };
+}

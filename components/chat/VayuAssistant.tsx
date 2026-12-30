@@ -225,7 +225,7 @@ export function VayuAssistant({
               <div className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center font-bold text-xs text-[#B0EFD1] shrink-0">व</div>
               <div className="min-w-0">
                 <div className="font-semibold text-xs leading-none truncate">Vayu Assistant · वायुदृष्टि</div>
-                <div className="text-[10px] text-[#B0EFD1] mt-0.5">Verified records, standards &amp; bulletins</div>
+                <div className="text-xs text-[#B0EFD1] mt-0.5">Verified records, standards &amp; bulletins</div>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -233,7 +233,7 @@ export function VayuAssistant({
                 aria-label="Response language"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as Language)}
-                className="bg-white/10 text-white text-[11px] rounded px-1.5 py-1 border border-white/20"
+                className="bg-white/10 text-white text-xs rounded px-1.5 py-1 border border-white/20"
               >
                 <option value="en" className="text-black">EN</option>
                 <option value="hi" className="text-black">हिं</option>
@@ -243,7 +243,7 @@ export function VayuAssistant({
               <button type="button" onClick={() => setExpanded((v) => !v)} aria-label={expanded ? 'Shrink chat panel' : 'Expand chat panel'} className="text-[#C6E2D6] hover:text-white text-xs px-1.5 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B0EFD1]">
                 {expanded ? '⤡' : '⤢'}
               </button>
-              <button type="button" onClick={handleNewChat} aria-label="New chat" className="text-[#C6E2D6] hover:text-white text-[11px] px-1.5 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B0EFD1]">
+              <button type="button" onClick={handleNewChat} aria-label="New chat" className="text-[#C6E2D6] hover:text-white text-xs px-1.5 py-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B0EFD1]">
                 New
               </button>
               <button type="button" onClick={() => setIsOpen(false)} aria-label="Close Vayu Assistant" className="text-[#C6E2D6] hover:text-white text-lg leading-none px-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B0EFD1]">
@@ -264,7 +264,7 @@ export function VayuAssistant({
                 >
                   <div>{m.content}</div>
                   {m.sources && m.sources.length > 0 && (
-                    <div className="mt-2 pt-1.5 border-t border-[#EEF3EF] text-[11px] text-[#4A5F55] space-y-0.5">
+                    <div className="mt-2 pt-1.5 border-t border-[#EEF3EF] text-xs text-[#4A5F55] space-y-0.5">
                       <div className="font-semibold text-[#103C32]">Sources</div>
                       {m.sources.slice(0, 5).map((s) => (
                         <div key={`${s.type}-${s.id}`}>
@@ -280,20 +280,20 @@ export function VayuAssistant({
                     </div>
                   )}
                   {m.offline && m.role === 'assistant' && (
-                    <div className="mt-1.5 text-[10px] text-amber-700 font-medium">Retrieved facts only — AI generation unavailable</div>
+                    <div className="mt-1.5 text-xs text-amber-700 font-medium">Retrieved facts only — AI generation unavailable</div>
                   )}
                   {m.incomplete && (
-                    <button type="button" onClick={() => handleSend('Continue from where you stopped, keeping the same facts.')} className="mt-1 text-[10px] font-semibold underline text-[#087C68]">
+                    <button type="button" onClick={() => handleSend('Continue from where you stopped, keeping the same facts.')} className="mt-1 text-xs font-semibold underline text-[#087C68]">
                       Continue answer
                     </button>
                   )}
                   {m.role === 'assistant' && i === messages.length - 1 && !loading && !m.offline && lastUserRef.current && (
-                    <button type="button" onClick={() => handleSend(lastUserRef.current || '')} className="mt-1 block text-[10px] font-semibold underline text-[#087C68]">
+                    <button type="button" onClick={() => handleSend(lastUserRef.current || '')} className="mt-1 block text-xs font-semibold underline text-[#087C68]">
                       Regenerate
                     </button>
                   )}
                   {m.offline && m.role === 'assistant' && i === messages.length - 1 && lastUserRef.current && (
-                    <button type="button" onClick={() => handleSend(lastUserRef.current || '')} className="mt-1 block text-[10px] font-semibold underline text-[#087C68]">
+                    <button type="button" onClick={() => handleSend(lastUserRef.current || '')} className="mt-1 block text-xs font-semibold underline text-[#087C68]">
                       Retry
                     </button>
                   )}
@@ -317,7 +317,7 @@ export function VayuAssistant({
                 type="button"
                 onClick={() => handleSend(prompt)}
                 disabled={loading}
-                className="text-[10px] bg-white border border-[#D5E1DA] hover:border-[#087C68] hover:text-[#103C32] text-[#4F665B] px-2.5 py-1 rounded-full transition-colors disabled:opacity-50"
+                className="text-xs bg-white border border-[#D5E1DA] hover:border-[#087C68] hover:text-[#103C32] text-[#4F665B] px-2.5 py-1 rounded-full transition-colors disabled:opacity-50"
               >
                 {prompt}
               </button>

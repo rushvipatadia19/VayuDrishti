@@ -110,7 +110,7 @@ export function MiniReadingsChart({
           )}
         </svg>
 
-        <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-gray-400">
+        <div className="flex items-center justify-between pt-1 text-xs font-mono text-gray-400">
           <span>{formatDateShort(validReadings[0].measuredAt)}</span>
           <span className="font-semibold text-gray-700">
             {formatDateShort(validReadings[validReadings.length - 1].measuredAt)} ({validReadings[validReadings.length - 1].value} µg/m³)

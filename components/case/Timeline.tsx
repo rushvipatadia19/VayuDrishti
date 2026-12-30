@@ -43,7 +43,7 @@ export function Timeline({ events }: { events: CaseEvent[] }) {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${meta.badgeBg}`}
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${meta.badgeBg}`}
                   >
                     {meta.label}
                   </span>

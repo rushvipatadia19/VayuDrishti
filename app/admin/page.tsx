@@ -41,6 +41,8 @@ export default function AdminPage() {
   const [deptCats, setDeptCats] = useState<string[]>(['air']);
   const [deptMins, setDeptMins] = useState('');
   const [bulletinUrl, setBulletinUrl] = useState('');
+  const [jobRunning, setJobRunning] = useState(false);
+  const [jobResult, setJobResult] = useState<string | null>(null);
 
   const isAdmin = Boolean(user) && authState === 'verified' && role === 'admin';
 
@@ -127,6 +129,28 @@ export default function AdminPage() {
     }
   }
 
+  async function runJobsNow() {
+    setJobRunning(true);
+    setError(null);
+    setJobResult(null);
+    try {
+      const res = await api<{
+        escalation?: { escalated?: number; checked?: number } | null;
+        reminders?: { reminded?: number } | null;
+        watchlists?: { created?: number; checked?: number } | null;
+        idPurge?: { purged?: number; checked?: number } | null;
+        ranAt?: string;
+      }>('/api/admin/jobs/run', { method: 'POST' });
+      setJobResult(
+        `Jobs completed: ${res.escalation?.escalated ?? 0} escalated, ${res.reminders?.reminded ?? 0} reminders, ${res.watchlists?.created ?? 0} watchlist alerts, ${res.idPurge?.purged ?? 0} expired ID cards purged.`
+      );
+    } catch (err) {
+      setError((err as Error).message || 'Could not run background jobs.');
+    } finally {
+      setJobRunning(false);
+    }
+  }
+
   if (authLoading || loading) return <Skeleton className="h-72 w-full rounded-2xl" />;
 
   if (!user || !isAdmin) {
@@ -143,11 +167,23 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">Administration</div>
-        <h1 className="text-2xl font-serif text-[#103C32]">Verification, routing and bulletins</h1>
-        <p className="text-sm text-[#5B7066]">Approve or suspend officer applicants, configure departments and response targets, and verify official bulletin links.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-xs uppercase tracking-[0.16em] text-[#087C68] font-semibold">Administration</div>
+          <h1 className="text-2xl font-serif text-[#103C32]">Verification, routing and bulletins</h1>
+          <p className="text-sm text-[#5B7066]">Approve or suspend officer applicants, configure departments and response targets, and verify official bulletin links.</p>
+        </div>
+        <Button
+          type="button"
+          onClick={runJobsNow}
+          disabled={jobRunning}
+          className="bg-[#103C32] text-white text-sm px-4 py-2.5 min-h-[44px] rounded-full shrink-0"
+        >
+          {jobRunning ? 'Running jobs…' : 'Run jobs now'}
+        </Button>
       </div>
+
+      {jobResult && <div role="status" className="p-3 rounded-xl bg-[#EAF6F0] border border-[#C8DDD0] text-xs text-[#103C32]">{jobResult}</div>}
 
       {error && <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">{error}</div>}
       {actionMsg && <div role="status" className="p-3 rounded-xl bg-[#EAF6F0] border border-[#C8DDD0] text-xs text-[#103C32]">{actionMsg}</div>}
@@ -260,7 +296,7 @@ export default function AdminPage() {
             />
             <Button type="submit" className="bg-[#103C32] text-white text-xs px-4 py-2 rounded-full">Verify &amp; import</Button>
           </form>
-          <p className="text-[11px] text-[#5B7066]">
+          <p className="text-xs text-[#5B7066]">
             Owner-run archive importer remains available: <code className="font-mono">node --env-file=.env.local Kit/verify-bulletin.mjs &quot;&lt;PIB URL&gt;&quot;</code>
           </p>
         </Card>

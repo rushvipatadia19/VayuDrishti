@@ -40,7 +40,7 @@ export function InfoCards({
                 Run the analysis to see evidence
               </span>
             </div>
-            <span className="text-[11px] text-gray-400">—</span>
+            <span className="text-xs text-gray-400">—</span>
           </Card>
         ))}
       </div>
@@ -74,7 +74,7 @@ export function InfoCards({
       {/* 1. AQI */}
       <Card className="p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-gray-500">
             Compliance Index
           </span>
           <Badge label={aqiBucket} color={aqiColor} />
@@ -94,14 +94,14 @@ export function InfoCards({
             <div className="bg-[#ef4444]" />
             <div className="bg-[#7b0000]" />
           </div>
-          <span className="text-[11px] text-gray-500 block">Band: {aqiBucket}</span>
+          <span className="text-xs text-gray-500 block">Band: {aqiBucket}</span>
         </div>
       </Card>
 
       {/* 2. Observed vs Limit */}
       <Card className="p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-gray-500">
             Observed vs Limit
           </span>
           <Badge
@@ -125,11 +125,11 @@ export function InfoCards({
             </span>
           </div>
         </div>
-        <div className="text-[11px] text-gray-600 space-y-0.5">
+        <div className="text-xs text-gray-600 space-y-0.5">
           <p className="font-mono">
             {observed !== null ? `${observed} µg/m³` : 'No reading'} vs {limit !== null ? `${limit} µg/m³` : 'N/A'}
           </p>
-          <p className="text-gray-400 text-[10px]">
+          <p className="text-gray-400 text-xs">
             {standard} {averagingPeriod ? `(${averagingPeriod})` : ''} · {comparisonReason}
           </p>
         </div>
@@ -138,7 +138,7 @@ export function InfoCards({
       {/* 3. Statistical Anomaly */}
       <Card className="p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-gray-500">
             Anomaly Status
           </span>
           <Badge
@@ -151,7 +151,7 @@ export function InfoCards({
             {z === null ? 'N/A' : `z: ${z > 0 ? `+${z}` : z}`}
           </div>
         </div>
-        <span className="text-[11px] text-gray-600 block">
+        <span className="text-xs text-gray-600 block">
           {z === null
             ? 'Prior baseline insufficient or constant'
             : isAnomaly
@@ -163,7 +163,7 @@ export function InfoCards({
       {/* 4. Data Quality */}
       <Card className="p-4 flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-gray-500">
             Data Quality
           </span>
           <Badge label={quality.toUpperCase()} color={qualityColor} />
@@ -173,7 +173,7 @@ export function InfoCards({
             {quality}
           </div>
         </div>
-        <span className="text-[11px] text-gray-600 block">
+        <span className="text-xs text-gray-600 block">
           {quality === 'valid'
             ? 'Continuous CPCB telemetry valid'
             : quality === 'stale'

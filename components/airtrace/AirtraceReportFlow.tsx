@@ -15,7 +15,7 @@ export function AirtraceReportFlow() {
     <section id="report-flow" className="py-24 bg-[#1b412c] text-[#f5f5e9] border-t border-[#235338]">
       <div className="max-w-4xl mx-auto px-6 lg:px-12">
         {/* Eyebrow */}
-        <div className="text-[11px] font-bold tracking-[0.25em] text-[#a3b899] uppercase font-mono mb-3">
+        <div className="text-xs font-bold tracking-[0.25em] text-[#a3b899] uppercase font-mono mb-3">
           REPORT AIR POLLUTION
         </div>
 

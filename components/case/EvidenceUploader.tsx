@@ -84,7 +84,7 @@ export function EvidenceUploader({
             <div className="h-full bg-[#087C68] transition-all" style={{ width: `${percent}%` }} />
           </div>
         )}
-        {stage && busy && <span className="text-[11px] text-[#5B7066]">{stage}</span>}
+        {stage && busy && <span className="text-xs text-[#5B7066]">{stage}</span>}
       </div>
       {error && (
         <div role="alert" className="text-xs text-rose-700 flex flex-wrap items-center gap-2">

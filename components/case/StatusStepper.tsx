@@ -29,9 +29,9 @@ export function StatusStepper({ currentStatus }: { currentStatus: CaseStatus }) 
             <div
               className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs border transition ${badgeStyle}`}
             >
-              <span className="font-mono text-[11px]">{idx + 1}.</span>
+              <span className="font-mono text-xs">{idx + 1}.</span>
               <span>{step.label}</span>
-              {isPast && <span className="text-[10px]">✓</span>}
+              {isPast && <span className="text-xs">✓</span>}
             </div>
 
             {idx < STEPS.length - 1 && (

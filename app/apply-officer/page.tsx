@@ -92,7 +92,7 @@ export default function ApplyOfficerPage() {
       <Card className="max-w-lg mx-auto my-12 p-6 text-center space-y-3">
         <h1 className="text-xl font-semibold text-[#103C32]">Sign in to apply as an officer</h1>
         <p className="text-sm text-[#5B7066]">Create or use a resident account first. Officer access is granted only after admin verification.</p>
-        <Link href="/login" className="inline-block px-5 py-2 rounded-full bg-[#103C32] text-white text-sm font-semibold">Go to sign in</Link>
+        <Link href="/login?next=/apply-officer" className="inline-block px-5 py-2.5 min-h-[44px] rounded-full bg-[#103C32] text-white text-sm font-semibold">Go to sign in</Link>
       </Card>
     );
   }
@@ -141,7 +141,7 @@ export default function ApplyOfficerPage() {
                   <option key={d.id} value={d.id}>{d.name} — {d.jurisdiction}</option>
                 ))}
               </select>
-              {departments.length === 0 && <p className="text-[11px] text-amber-800 mt-1">No departments are configured yet. Ask your administrator to add one in Admin.</p>}
+              {departments.length === 0 && <p className="text-xs text-amber-800 mt-1">No departments are configured yet. Ask your administrator to add one in Admin.</p>}
             </div>
             <div>
               <label htmlFor="apply-email" className="block text-xs font-semibold text-[#103C32] mb-1">Work email *</label>
@@ -154,7 +154,7 @@ export default function ApplyOfficerPage() {
             <div>
               <label htmlFor="apply-card" className="block text-xs font-semibold text-[#103C32] mb-1">Department ID card (JPEG, PNG, WebP, PDF · max 5 MB) *</label>
               <input id="apply-card" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required onChange={(e) => setCard(e.target.files?.[0] ?? null)} className="w-full text-xs" />
-              <p className="text-[11px] text-[#5B7066] mt-1">Card metadata is stripped before private storage. Use a dummy card when testing.</p>
+              <p className="text-xs text-[#5B7066] mt-1">Card metadata is stripped before private storage. Use a dummy card when testing.</p>
             </div>
             <label className="flex items-start gap-2 text-xs text-[#103C32]">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#103C32]" />

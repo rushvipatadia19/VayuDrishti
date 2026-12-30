@@ -69,7 +69,7 @@ export function CaseHeader({ incident }: { incident: Incident }) {
                   className="h-28 w-28 rounded-xl object-cover border border-border shadow-sm hover:opacity-90 transition"
                 />
               </a>
-              <span className="block text-[11px] text-stone-600 text-center mt-1">Evidence photo</span>
+              <span className="block text-xs text-stone-600 text-center mt-1">Evidence photo</span>
             </div>
           );
         })()}

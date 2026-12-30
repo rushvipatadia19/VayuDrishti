@@ -1,6 +1,29 @@
 # VayuDrishti Progress
 
-Current implementation round: **Kit/VayuDrishti-Freebuff.md Phases 1–6** (Freebuff integration).
+Current implementation round: **Final Demo Reliability & Polish (Items 1–8)**.
+Repository used for this work: `C:/Users/ruchi/OneDrive/hackops2` (branch `main`).
+
+## Latest verification
+- `npm run typecheck` (`tsc --noEmit`): **PASS** (exit 0).
+- `npm test`: **PASS** — **26/26** `node:test` unit tests + **14/14** `verify-integration.ts` regression checks.
+- **Done this round:**
+  - **Item 2 (Stuck `action_taken` cases):** Added `supabase/migrations/012_admin_verify_and_jobs.sql` with configurable `vd_settings.admin_verify_wait_days` (default `7`), updated `vd_resolution` to allow `admin_verified` after wait with required reason, blocked self-approval (`SELF_APPROVAL_NOT_ALLOWED`), and labeled events/notifications `"Verified by admin"`.
+  - **Item 3 (Admin & officer verification):** Added idempotent `scripts/seed-admins.mjs` (3 admin slots from server-only env vars, zero hardcoded passwords/logs), updated `/apply-officer` sign-in link to `/login?next=/apply-officer`, added `purgeExpiredOfficerCards()` in `lib/vd.ts` called by `/api/admin/jobs/run`.
+  - **Item 4 (Hindi/Marathi PDF shaping):** Added `lib/printReport.ts` print-styled HTML report using native browser Indic text shaping (`"क्षेत्र में धूल की शिकायत, ₹, µg/m³"`), resident privacy redaction, and demo `SAMPLE` watermark; wired into `CaseView.tsx`.
+  - **Item 5 (Scheduler):** Added `vercel.json` cron (`0 3 * * *` → `GET /api/admin/jobs/run`), added `GET` handler alongside `POST` in `app/api/admin/jobs/run/route.ts`, and added **Run jobs now** button to `/admin`.
+  - **Item 6 (Typography):** Swept remaining sub-12px classes (`text-[9|10|10.5|11]px`) to `text-xs` (12px).
+  - **Item 7 (Dependencies):** Fixed `dompurify` and `postcss-selector-parser` via `npm audit fix --omit=dev` (restored devDeps via `npm install`). `postcss@8.5.35` remains flagged (outside Tailwind 3 range).
+- **Still open / requires live Supabase or decisions:**
+  - Item 1: Separate demo Supabase project (`DEMO_SUPABASE_URL`, `DEMO_SUPABASE_SERVICE_ROLE_KEY`) + real seeded accounts + removal of `lib/demo/store.ts` branches.
+  - Item 2: Apply `supabase/migrations/012_admin_verify_and_jobs.sql` on hosted Supabase.
+  - Item 3: Run `scripts/seed-admins.mjs` with server-only env vars; approve & seed department names in `/admin`.
+  - Item 4 & 6: Browser visual inspection of rendered Devanagari print PDF and 1440px/380px screens.
+  - Item 7: `listOfficerQueue` Supabase 1000-row range pagination loop & `postcss` major override.
+  - Item 8: Live end-to-end verification with real Supabase accounts, >4 MB upload, watchlists, chat replies, voice input (`en-IN`/`hi-IN`/`mr-IN`), and anon-key RLS probe.
+
+---
+
+Current implementation round (previous): **Kit/VayuDrishti-Freebuff.md Phases 1–6** (Freebuff integration).
 Repository used for this work: `C:/Users/ruchi/OneDrive/hackops2` (branch `main`). The workspace `C:/Users/ruchi/Downloads/hackops` only contains the Kit and unrelated files.
 
 ## Latest verification (Freebuff Kit round)

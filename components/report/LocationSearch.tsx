@@ -142,7 +142,7 @@ export function LocationSearch({
               >
                 <div className="font-semibold text-stone-900">{item.name}</div>
                 <div className="text-stone-500 mt-0.5">{item.formatted}</div>
-                <div className="text-[10px] text-stone-400 mt-0.5 font-mono">
+                <div className="text-xs text-stone-400 mt-0.5 font-mono">
                   {item.lat.toFixed(4)}°N, {item.lng.toFixed(4)}°E
                 </div>
               </button>

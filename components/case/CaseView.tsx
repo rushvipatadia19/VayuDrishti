@@ -23,7 +23,7 @@ import { IncidentResearchPanel } from './IncidentResearchPanel';
 import { ActionForm } from './ActionForm';
 import { StatusControl } from './StatusControl';
 import { Timeline } from './Timeline';
-import { generateCasePdf } from '@/lib/pdf';
+import { openPrintableCaseReport } from '@/lib/printReport';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EvidenceUploader } from './EvidenceUploader';
@@ -247,7 +247,7 @@ export function CaseView({
     setPdfGenerating(true);
     setPdfError(null);
     try {
-      await generateCasePdf({
+      openPrintableCaseReport({
         incident,
         events,
         analysis,
@@ -258,13 +258,9 @@ export function CaseView({
         evidence,
         viewerScope,
         isDemo: Boolean(incident.isDemo),
-        resolveSignedEvidenceUrl: async (evId: string) => {
-          const res = await api<{ signedUrl: string }>(`/api/evidence/${encodeURIComponent(evId)}`);
-          return res.signedUrl || null;
-        },
       });
-    } catch {
-      setPdfError('Failed to generate PDF report.');
+    } catch (err) {
+      setPdfError((err as Error).message || 'Failed to open printable report.');
     } finally {
       setPdfGenerating(false);
     }

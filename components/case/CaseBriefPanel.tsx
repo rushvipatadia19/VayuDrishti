@@ -39,7 +39,7 @@ export function CaseBriefPanel({ incidentId }: { incidentId: string }) {
       <div className="flex items-center justify-between gap-2">
         <div>
           <div className="font-semibold text-[#103C32]">Officer decision-support brief</div>
-          <div className="text-[11px] text-[#5B7066]">Uses this case&apos;s records and approved standards only. Advisory, not a compliance decision.</div>
+          <div className="text-xs text-[#5B7066]">Uses this case&apos;s records and approved standards only. Advisory, not a compliance decision.</div>
         </div>
         <Button type="button" onClick={generate} disabled={busy} className="bg-[#103C32] text-white text-xs px-3 py-1.5 rounded-full shrink-0">
           {busy ? 'Building…' : 'Generate brief'}
@@ -64,7 +64,7 @@ export function CaseBriefPanel({ incidentId }: { incidentId: string }) {
           {data.suggestions.length > 0 && (
             <div><span className="font-semibold">Suggested next steps:</span> {data.suggestions.join(' ')}</div>
           )}
-          <div className="text-[11px] text-[#5B7066]">
+          <div className="text-xs text-[#5B7066]">
             Sources: {data.sources.map((s) => s.title).join(' · ')} {data.cached ? '· cached for identical inputs' : ''}
           </div>
         </div>

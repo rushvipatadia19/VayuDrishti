@@ -73,25 +73,25 @@ export function IncidentResearchPanel({
     switch (type) {
       case 'official':
         return (
-          <span className="px-2 py-0.5 text-[10px] font-semibold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
+          <span className="px-2 py-0.5 text-xs font-semibold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
             Official Govt / CPCB
           </span>
         );
       case 'scientific':
         return (
-          <span className="px-2 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-800 rounded-full border border-blue-300">
+          <span className="px-2 py-0.5 text-xs font-semibold bg-blue-100 text-blue-800 rounded-full border border-blue-300">
             Scientific / Peer-Reviewed
           </span>
         );
       case 'technical':
         return (
-          <span className="px-2 py-0.5 text-[10px] font-semibold bg-purple-100 text-purple-800 rounded-full border border-purple-300">
+          <span className="px-2 py-0.5 text-xs font-semibold bg-purple-100 text-purple-800 rounded-full border border-purple-300">
             Technical Standard
           </span>
         );
       default:
         return (
-          <span className="px-2 py-0.5 text-[10px] font-semibold bg-stone-100 text-stone-700 rounded-full border border-stone-300">
+          <span className="px-2 py-0.5 text-xs font-semibold bg-stone-100 text-stone-700 rounded-full border border-stone-300">
             Public Documentation
           </span>
         );
@@ -164,7 +164,7 @@ export function IncidentResearchPanel({
           <div className="w-full bg-emerald-200/60 h-1.5 rounded-full overflow-hidden">
             <div className="bg-emerald-700 h-full w-2/3 animate-pulse" />
           </div>
-          <p className="text-[11px] text-emerald-700 italic">
+          <p className="text-xs text-emerald-700 italic">
             Connecting to verified public environmental repositories, CPCB gazettes, and peer-reviewed technical archives...
           </p>
         </div>
@@ -218,7 +218,7 @@ export function IncidentResearchPanel({
               <h4 className="text-sm font-bold text-stone-900 uppercase tracking-wider">
                 Section B — Documented Similar Historical Cases
               </h4>
-              <span className="text-[11px] text-stone-400">
+              <span className="text-xs text-stone-400">
                 {research.similarIncidents.length} precedent(s) reviewed
               </span>
             </div>
@@ -242,7 +242,7 @@ export function IncidentResearchPanel({
                         {c.citationIds.map((cid) => (
                           <span
                             key={cid}
-                            className="px-1.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 rounded"
+                            className="px-1.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 rounded"
                           >
                             [{cid}]
                           </span>
@@ -250,7 +250,7 @@ export function IncidentResearchPanel({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] text-stone-600 bg-stone-50 p-2.5 rounded-lg">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs text-stone-600 bg-stone-50 p-2.5 rounded-lg">
                       <div>
                         <span className="font-semibold text-stone-700">Location:</span> {c.location}
                       </div>
@@ -274,7 +274,7 @@ export function IncidentResearchPanel({
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-stone-500 pt-1 border-t border-stone-100 flex flex-col md:flex-row justify-between gap-1">
+                    <div className="text-xs text-stone-500 pt-1 border-t border-stone-100 flex flex-col md:flex-row justify-between gap-1">
                       <div>
                         <span className="font-semibold text-stone-600">Relevance:</span> {c.relevance}
                       </div>
@@ -294,7 +294,7 @@ export function IncidentResearchPanel({
               <h4 className="text-sm font-bold text-stone-900 uppercase tracking-wider">
                 Section C — Recommended Action Plan
               </h4>
-              <span className="text-[11px] text-stone-400">
+              <span className="text-xs text-stone-400">
                 Grounded enforcement recommendations
               </span>
             </div>
@@ -314,7 +314,7 @@ export function IncidentResearchPanel({
                       {act.citationIds.map((cid) => (
                         <span
                           key={cid}
-                          className="px-1.5 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 rounded"
+                          className="px-1.5 py-0.5 text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 rounded"
                         >
                           [{cid}]
                         </span>
@@ -334,7 +334,7 @@ export function IncidentResearchPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] bg-stone-50 p-2.5 rounded-lg text-stone-600 mt-2">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs bg-stone-50 p-2.5 rounded-lg text-stone-600 mt-2">
                     <div>
                       <span className="font-semibold text-stone-700">Assigned Role:</span> {act.suggestedRole}
                     </div>
@@ -356,7 +356,7 @@ export function IncidentResearchPanel({
               <h4 className="text-sm font-bold text-stone-900 uppercase tracking-wider">
                 Section D — Verified Sources & Citation Index
               </h4>
-              <span className="text-[11px] text-stone-400">
+              <span className="text-xs text-stone-400">
                 {research.sources.length} verifiable source(s)
               </span>
             </div>
@@ -390,7 +390,7 @@ export function IncidentResearchPanel({
                     {renderSourceTypeBadge(s.sourceType)}
                   </div>
 
-                  <div className="flex flex-wrap gap-4 text-[11px] text-stone-500">
+                  <div className="flex flex-wrap gap-4 text-xs text-stone-500">
                     <span>
                       <strong className="text-stone-600">Publisher:</strong> {s.publisher}
                     </span>
@@ -406,7 +406,7 @@ export function IncidentResearchPanel({
                   </div>
 
                   {s.relevantExcerpt && (
-                    <div className="text-[11px] text-stone-600 italic bg-white p-2 rounded border border-stone-200">
+                    <div className="text-xs text-stone-600 italic bg-white p-2 rounded border border-stone-200">
                       "{s.relevantExcerpt}"
                     </div>
                   )}
@@ -416,7 +416,7 @@ export function IncidentResearchPanel({
           </div>
 
           {/* Research Limitations & Legal Notice */}
-          <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1 text-[11px] text-amber-900">
+          <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1 text-xs text-amber-900">
             <div className="font-bold flex items-center gap-1.5">
               <span>⚠️ Scope Limitations & Regulatory Notice</span>
             </div>
@@ -425,7 +425,7 @@ export function IncidentResearchPanel({
                 <li key={idx}>{lim}</li>
               ))}
             </ul>
-            <p className="pt-1 text-[10px] text-amber-700 italic">
+            <p className="pt-1 text-xs text-amber-700 italic">
               AI-assisted environmental research and screening. Recommendations require appropriate human review and do not constitute an official regulatory determination.
             </p>
           </div>

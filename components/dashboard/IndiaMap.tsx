@@ -647,16 +647,16 @@ export function IndiaMap({
                     <div className="flex justify-between items-start gap-2">
                       <div className="min-w-0">
                         <div className="font-semibold text-[#103C32] text-xs truncate">{stn.name}</div>
-                        <div className="text-[11px] text-[#5B7066] truncate">{stn.city}, {stn.state}</div>
+                        <div className="text-xs text-[#5B7066] truncate">{stn.city}, {stn.state}</div>
                       </div>
                       <span
                         style={{ backgroundColor: bandColor }}
-                        className="px-2 py-0.5 rounded text-[10px] font-bold text-white shrink-0"
+                        className="px-2 py-0.5 rounded text-xs font-bold text-white shrink-0"
                       >
                         {stn.aqi ?? 'N/A'}
                       </span>
                     </div>
-                    <div className="mt-1.5 text-[11px] text-[#4F665B]">
+                    <div className="mt-1.5 text-xs text-[#4F665B]">
                       PM2.5: <b>{stn.latestPm25 ?? '—'}</b> · PM10: <b>{stn.latestPm10 ?? '—'}</b> µg/m³
                     </div>
                   </button>
@@ -668,7 +668,7 @@ export function IndiaMap({
       )}
 
       {/* Compact Legend Overlay (kept away from Leaflet attribution bottom-right) */}
-      <div className="absolute bottom-2 left-2 z-[400] bg-white/95 backdrop-blur px-2.5 py-1.5 rounded-lg shadow-xs border border-[#DCE7DF] text-[11px] text-[#355246] hidden md:flex items-center gap-2.5">
+      <div className="absolute bottom-2 left-2 z-[400] bg-white/95 backdrop-blur px-2.5 py-1.5 rounded-lg shadow-xs border border-[#DCE7DF] text-xs text-[#355246] hidden md:flex items-center gap-2.5">
         <span className="font-semibold text-[#103C32]">PM2.5 sub-index:</span>
         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#10b981]" /> Good</span>
         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-[#84cc16]" /> Satisfactory</span>

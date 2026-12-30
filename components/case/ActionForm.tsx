@@ -68,7 +68,7 @@ export function ActionForm({ incident, onEventAdded }: ActionFormProps) {
           <h3 className="font-semibold text-[#103C32] text-sm">
             Record Corrective Action or Officer Note
           </h3>
-          <p className="text-[11px] text-[#5B7066]">
+          <p className="text-xs text-[#5B7066]">
             Choose whether this update is visible to the reporting resident or internal to officers only.
           </p>
         </div>

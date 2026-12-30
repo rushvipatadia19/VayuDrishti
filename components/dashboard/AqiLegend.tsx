@@ -23,7 +23,7 @@ export function AqiLegend() {
           </div>
         ))}
       </div>
-      <span className="text-gray-400 text-[11px]">
+      <span className="text-gray-400 text-xs">
         City-level nodes · CPCB AQI Standardized
       </span>
     </div>

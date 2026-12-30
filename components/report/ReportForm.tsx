@@ -466,7 +466,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
   return (
     <Card className="p-6 md:p-8 bg-white border-[#DCE7DF] shadow-sm max-w-2xl mx-auto rounded-2xl text-[#103C32]">
       <div className="mb-6 border-b border-[#E9EFEA] pb-4">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#087C68] mb-1">
+        <div className="text-xs font-semibold uppercase tracking-[0.16em] text-[#087C68] mb-1">
           Observation-first intake
         </div>
         <h2 className="text-2xl font-serif font-normal text-[#103C32]">
@@ -483,7 +483,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
         </div>
       )}
       {draftSavedAt && isOnline && (
-        <div className="mb-4 text-[11px] text-[#6B8076] flex items-center justify-between gap-2">
+        <div className="mb-4 text-xs text-[#6B8076] flex items-center justify-between gap-2">
           <span>Draft saved locally on this device at {new Date(draftSavedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}.</span>
           <button type="button" onClick={() => { clearDraft(draftScope); setDraftSavedAt(null); }} className="underline font-semibold text-[#087C68]">Clear draft</button>
         </div>
@@ -516,7 +516,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
                   }`}
                 >
                   <div className="text-xs font-semibold">{c.label}</div>
-                  <div className={`text-[11px] mt-0.5 ${active ? 'text-[#B0EFD1]' : 'text-[#5B7066]'}`}>
+                  <div className={`text-xs mt-0.5 ${active ? 'text-[#B0EFD1]' : 'text-[#5B7066]'}`}>
                     {c.hint}
                   </div>
                 </button>
@@ -524,7 +524,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             })}
           </div>
           {category !== 'air' && (
-            <p className="text-[11px] text-[#5B7066] mt-2 bg-[#F6F8F5] px-3 py-2 rounded-lg border border-[#E3EBE5]">
+            <p className="text-xs text-[#5B7066] mt-2 bg-[#F6F8F5] px-3 py-2 rounded-lg border border-[#E3EBE5]">
               {category === 'waste' && 'Waste & Land reports are queued for field verification (no PM thresholds or soil sensing implied).'}
               {category === 'noise' && 'Noise complaints are queued for field verification against zone- and period-specific rules.'}
               {category === 'water' && 'Water complaints are queued for field verification and sampling — PM air limits are never applied.'}
@@ -597,7 +597,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             </div>
           )}
           {nearestStation && category === 'air' && (
-            <p className="text-[11px] text-[#5B7066] mt-1.5">
+            <p className="text-xs text-[#5B7066] mt-1.5">
               Nearby baseline context: <strong>{nearestStation.name}</strong> ({nearestStation.city}, {nearestStation.state}
               {stationDistanceKm !== null ? ` · ~${stationDistanceKm} km away` : ''}) · Historical 2015–2020 station data only (not live at your exact spot).
             </p>
@@ -681,7 +681,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#DCE7DF]">
               {category === 'air' ? (
                 <div>
-                  <label htmlFor="report-pollutant" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                  <label htmlFor="report-pollutant" className="block text-xs font-semibold text-[#4F665B] mb-1">
                     Pollutant
                   </label>
                   <select
@@ -697,7 +697,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="report-unit" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                  <label htmlFor="report-unit" className="block text-xs font-semibold text-[#4F665B] mb-1">
                     Unit
                   </label>
                   <input
@@ -712,7 +712,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
               )}
 
               <div>
-                <label htmlFor="report-value" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                <label htmlFor="report-value" className="block text-xs font-semibold text-[#4F665B] mb-1">
                   Measured value
                 </label>
                 <input
@@ -728,7 +728,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
               </div>
 
               <div>
-                <label htmlFor="report-source" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                <label htmlFor="report-source" className="block text-xs font-semibold text-[#4F665B] mb-1">
                   Device / source (optional)
                 </label>
                 <input
@@ -742,7 +742,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
               </div>
 
               <div>
-                <label htmlFor="report-avg" className="block text-[11px] font-semibold text-[#4F665B] mb-1">
+                <label htmlFor="report-avg" className="block text-xs font-semibold text-[#4F665B] mb-1">
                   Averaging window (optional)
                 </label>
                 <select
@@ -782,7 +782,7 @@ export function ReportForm({ stations: initialStations }: ReportFormProps) {
                 localOnlyMessage="Pending local photo: saved on this device. Sign in and claim this report, then upload from the case page."
               />
               {selectedFile && (
-                <p className="text-[11px] text-amber-800 mt-1">
+                <p className="text-xs text-amber-800 mt-1">
                   Pending local photo: {selectedFile.name}. It will not be uploaded automatically as a guest.
                 </p>
               )}

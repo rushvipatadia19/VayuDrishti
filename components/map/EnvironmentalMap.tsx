@@ -397,7 +397,7 @@ function MapPageInner() {
           {!isStaff && publicData && (
             <div className="rounded-xl bg-white border border-[#DCE7DF] p-4 space-y-2">
               <div className="text-xs font-semibold text-[#103C32]">Community hotspots (aggregated)</div>
-              <p className="text-[11px] text-[#5B7066]">
+              <p className="text-xs text-[#5B7066]">
                 {publicData.summary.submitted} reports in window · {publicData.summary.located} located · {publicData.suppressedCount} sparse cell(s) suppressed (min group {publicData.minGroupSize}).
               </p>
               {publicData.cells.length === 0 ? (
@@ -434,7 +434,7 @@ function MapPageInner() {
             <div className="rounded-xl bg-white border border-[#DCE7DF] p-4">
               <div className="text-xs font-semibold text-[#103C32] mb-2">Add evidence to a case</div>
               <EvidenceUploader incidentId={searchParams.get('caseId') || ''} disabled={!searchParams.get('caseId')} label="Choose a case first" />
-              <p className="text-[11px] text-[#5B7066] mt-1">Open a report you own and upload from its case page.</p>
+              <p className="text-xs text-[#5B7066] mt-1">Open a report you own and upload from its case page.</p>
             </div>
           )}
         </aside>

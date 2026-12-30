@@ -253,7 +253,7 @@ export function LivingEcosystemLanding() {
         {/* 03 · Explorer (Reduced motion flow) */}
         <section id="explore-environment" className="bg-[#073F35] py-20 px-[4.8%]">
           <div className="max-w-5xl mx-auto space-y-6">
-            <div className="text-[11px] uppercase tracking-[0.22em] text-[#FFAB79]">Explore the environment</div>
+            <div className="text-xs uppercase tracking-[0.22em] text-[#FFAB79]">Explore the environment</div>
             <h2 className="vayu-section-title vayu-serif">One environment. Multiple concerns.</h2>
             <div className="flex flex-wrap gap-2">
               {ENVIRONMENT_HOTSPOTS.map((h) => (
@@ -437,7 +437,7 @@ export function LivingEcosystemLanding() {
             className="absolute inset-0 flex flex-col justify-between px-[4.8%] pt-24 pb-8 vayu-scrim-explorer transition-opacity duration-300"
           >
             <div className="max-w-xl">
-              <div className="text-[11px] uppercase tracking-[0.22em] text-[#FFAB79] font-medium mb-2">
+              <div className="text-xs uppercase tracking-[0.22em] text-[#FFAB79] font-medium mb-2">
                 Explore the environment
               </div>
               <h2 className="vayu-serif text-[clamp(2rem,4.2vw,3.8rem)] leading-[1.02] text-[#F5F5ED] drop-shadow">
@@ -488,7 +488,7 @@ export function LivingEcosystemLanding() {
               </div>
               <div className="flex items-center gap-2">
                 <h3 className="vayu-serif text-2xl text-[#F5F5ED]">{currentHotspot.label}</h3>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${currentHotspot.status === 'Active' ? 'bg-[#087C68] text-white' : 'bg-white/15 text-[#F5F5ED]/85'}`}>
+                <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${currentHotspot.status === 'Active' ? 'bg-[#087C68] text-white' : 'bg-white/15 text-[#F5F5ED]/85'}`}>
                   {currentHotspot.status}
                 </span>
               </div>
@@ -513,7 +513,7 @@ export function LivingEcosystemLanding() {
             className="absolute inset-0 flex flex-col justify-center px-[4.8%] vayu-scrim-sunset transition-opacity duration-300"
           >
             <div className="max-w-lg space-y-5 sm:space-y-6">
-              <div className="text-[11px] sm:text-[12px] uppercase tracking-[0.22em] text-[#F5F5ED]/90">
+              <div className="text-xs sm:text-[12px] uppercase tracking-[0.22em] text-[#F5F5ED]/90">
                 HOW IT WORKS &nbsp;&nbsp;/&nbsp;&nbsp; {currentBeat.tabNumber} — 03
               </div>
               <h2 className="vayu-section-title vayu-serif">
@@ -609,7 +609,7 @@ export function LivingEcosystemLanding() {
                   <div className="vayu-serif-italic text-[16px] text-[#F5F5ED] leading-tight">
                     Waste by the lake
                   </div>
-                  <div className="text-[11px] text-[#F5F5ED]/80">Example report</div>
+                  <div className="text-xs text-[#F5F5ED]/80">Example report</div>
                 </div>
               </div>
             )}
@@ -668,7 +668,7 @@ function ClosingSunrise({
           aria-hidden="true"
         />
         <div className="relative z-10 max-w-2xl space-y-6">
-          <div className="text-[11px] uppercase tracking-[0.22em] text-[#FFAB79] font-medium">
+          <div className="text-xs uppercase tracking-[0.22em] text-[#FFAB79] font-medium">
             Early morning · Next steps
           </div>
           <h2 className="vayu-section-title vayu-serif">

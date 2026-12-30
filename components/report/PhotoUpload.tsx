@@ -72,7 +72,7 @@ export function PhotoUpload({ onFileSelected, disabled = false, localOnly = fals
             <p className="text-xs text-[#103C32] font-medium">
               Attach photo evidence <span className="text-[#5B7066] font-normal">(optional · JPG, PNG, WebP · max 10 MB)</span>
             </p>
-            <p className="text-[11px] text-[#6B8076] mt-0.5">
+            <p className="text-xs text-[#6B8076] mt-0.5">
               {localOnly
                 ? localOnlyMessage || 'Kept on this device until it can be uploaded after sign-in.'
                 : 'Stored privately once submitted. Location and camera metadata are removed on upload.'}
@@ -92,10 +92,10 @@ export function PhotoUpload({ onFileSelected, disabled = false, localOnly = fals
           <img src={preview} alt="Selected evidence preview" className="w-14 h-14 object-cover rounded-lg border border-[#C8DDD0]" />
           <div className="flex-1 min-w-0">
             <div className="text-xs font-semibold text-[#103C32] truncate">{fileName}</div>
-            <div className="text-[11px] text-[#5B7066]">
+            <div className="text-xs text-[#5B7066]">
               {fileSizeLabel} · {localOnly ? 'Pending upload (saved on this device)' : 'Ready to upload privately'}
             </div>
-            {isHeic && <div className="text-[11px] text-amber-800 mt-0.5">HEIC photos may be converted by your browser before upload.</div>}
+            {isHeic && <div className="text-xs text-amber-800 mt-0.5">HEIC photos may be converted by your browser before upload.</div>}
           </div>
           <Button type="button" variant="ghost" onClick={handleClear} disabled={disabled} className="text-xs text-rose-700 hover:text-rose-900 hover:bg-rose-50">
             Remove

@@ -233,7 +233,7 @@ function AnalyticsPageInner() {
                 <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Median resolution</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.medianResolutionHours !== null ? `${Math.round(publicStats.medianResolutionHours)} h` : 'No data'}</div></div>
                 <div className="p-3 rounded-xl bg-[#F4F8F5]"><div className="text-xs text-[#5B7066]">Voluntary satisfaction</div><div className="text-lg font-bold text-[#103C32] tabular-nums">{publicStats.satisfactionVoluntary !== null ? `${Math.round(publicStats.satisfactionVoluntary * 100)}%` : 'No data'}</div></div>
               </div>
-              {publicStats.coverage.limitedData && <p className="text-[11px] text-amber-800">Limited data: fewer than 5 cases in the window.</p>}
+              {publicStats.coverage.limitedData && <p className="text-xs text-amber-800">Limited data: fewer than 5 cases in the window.</p>}
               {publicStats.wards.length > 0 && (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">

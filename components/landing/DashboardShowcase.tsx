@@ -63,7 +63,7 @@ export function DashboardShowcase({ reducedMotion }: { reducedMotion: boolean })
         {/* Heading + Functional 2-Way Toggle */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="max-w-xl">
-            <div className="text-[11px] uppercase tracking-[0.22em] text-[#087C68] font-semibold mb-3">
+            <div className="text-xs uppercase tracking-[0.22em] text-[#087C68] font-semibold mb-3">
               Illustrative product preview · Not live data
             </div>
             <h2 className="vayu-serif text-[clamp(2.4rem,4.8vw,4.4rem)] leading-[0.98] text-[#073F35]">
@@ -151,7 +151,7 @@ export function DashboardShowcase({ reducedMotion }: { reducedMotion: boolean })
                     ))}
                   </div>
                 </div>
-                <div className="px-2 pt-3 border-t border-white/10 text-[11px] text-[#A8C9BA]">
+                <div className="px-2 pt-3 border-t border-white/10 text-xs text-[#A8C9BA]">
                   Example · {role === 'resident' ? 'Resident View' : 'Officer View'}
                 </div>
               </div>
@@ -161,7 +161,7 @@ export function DashboardShowcase({ reducedMotion }: { reducedMotion: boolean })
                 <div className="space-y-4">
                   <div className="rounded-[20px] bg-[#103C32] text-white p-5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="text-[11px] text-[#B8D9CB]">Mumbai, Maharashtra · Historical example</div>
+                      <div className="text-xs text-[#B8D9CB]">Mumbai, Maharashtra · Historical example</div>
                       <div className="text-2xl vayu-serif mt-0.5">
                         Air quality in <span className="vayu-serif-italic">Mumbai</span>
                       </div>
@@ -196,7 +196,7 @@ export function DashboardShowcase({ reducedMotion }: { reducedMotion: boolean })
                 <div className="space-y-4">
                   <div className="rounded-[20px] bg-[#103C32] text-white p-5 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="text-[11px] text-[#B8D9CB]">Compliance Queue · Illustrative Officer View</div>
+                      <div className="text-xs text-[#B8D9CB]">Compliance Queue · Illustrative Officer View</div>
                       <div className="text-2xl vayu-serif mt-0.5">
                         Cases awaiting <span className="vayu-serif-italic">review</span>
                       </div>
