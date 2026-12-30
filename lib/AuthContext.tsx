@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { getBrowserSupabase } from '@/lib/supabase/browser';
+import { OFFICER_APPLICATION_LOGIN } from '@/lib/officerOnboarding';
 
 export type UserRole = 'resident' | 'officer' | 'admin';
 export type AuthState = 'checking' | 'guest' | 'verified' | 'error';
@@ -17,7 +18,7 @@ interface AuthContextType {
   loading: boolean;
   accessToken: string | null;
   signIn: (email: string, pass: string) => Promise<{ error?: string; role?: UserRole }>;
-  signUp: (email: string, pass: string, fullName?: string) => Promise<{ error?: string }>;
+  signUp: (email: string, pass: string, fullName?: string, returnTo?: string) => Promise<{ error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   signInDemo: (email: string, pass: string) => Promise<{ error?: string }>;
   signInDemoRole: (role: 'resident' | 'officer') => Promise<{ error?: string }>;
@@ -56,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
 
   const reqSeqRef = useRef<number>(0);
+  const signingInRef = useRef(false);
 
   const clearIdentity = useCallback((nextState: AuthState = 'guest', errMsg: string | null = null) => {
     reqSeqRef.current += 1;
@@ -223,8 +225,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     init();
 
-    const sub = supabase?.auth.onAuthStateChange(async (event, session) => {
-      if (!active) return;
+    let eventTimer: ReturnType<typeof setTimeout> | undefined;
+    const sub = supabase?.auth.onAuthStateChange((event, session) => {
+      if (!active || signingInRef.current || event === 'INITIAL_SESSION') return;
+      // Keep the auth callback synchronous: consumers may need the Supabase auth lock.
+      clearTimeout(eventTimer);
+      eventTimer = setTimeout(() => { void handleAuthEvent(event, session); }, 0);
+    });
+
+    async function handleAuthEvent(event: import('@supabase/supabase-js').AuthChangeEvent, session: import('@supabase/supabase-js').Session | null) {
+      if (!active || signingInRef.current) return;
       if (event === 'SIGNED_OUT') {
         const stillDemo = await fetchVerifiedDemoSession();
         if (!stillDemo && active) clearIdentity('guest');
@@ -247,10 +257,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
         if (active) setLoading(false);
       }
-    });
+    }
 
     return () => {
       active = false;
+      clearTimeout(eventTimer);
       sub?.data.subscription.unsubscribe();
     };
   }, [fetchVerifiedDemoSession, fetchVerifiedRole, clearIdentity]);
@@ -259,18 +270,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!supabase) {
       return { error: 'Authentication service is not configured.' };
     }
-    // Always clear any active demo cookie before entering a real account
-    await fetch('/api/demo/auth', { method: 'DELETE' }).catch(() => null);
-    setAuthError(null);
+    signingInRef.current = true;
+    try {
+      // Always clear any active demo cookie before entering a real account.
+      await fetch('/api/demo/auth', { method: 'DELETE' }).catch(() => null);
+      setAuthError(null);
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
+      if (error) return { error: error.message };
+      if (!data.session) return { error: 'No active session was returned. Confirm your email and sign in again.' };
 
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password: pass });
-    if (error) return { error: error.message };
-
-    if (data.session) {
       setUser(data.session.user);
-      setDisplayName(
-        String(data.session.user.user_metadata?.full_name || data.session.user.email?.split('@')[0] || 'User')
-      );
+      setDisplayName(String(data.session.user.user_metadata?.full_name || data.session.user.email?.split('@')[0] || 'User'));
       setAccessToken(data.session.access_token);
       setIsDemoSession(false);
       setRole('resident');
@@ -282,19 +292,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         String(data.session.user.user_metadata?.full_name || data.session.user.user_metadata?.name || '')
       );
       setLoading(false);
-      return { role: verifiedRole ?? 'resident' };
+      if (!verifiedRole) return { error: 'Could not verify your account role. Please retry verification.' };
+      return { role: verifiedRole };
+    } catch {
+      return { error: 'Authentication could not complete. Please try again.' };
+    } finally {
+      signingInRef.current = false;
     }
-    return {};
   }
 
-  async function signUp(email: string, pass: string, fullName?: string) {
+  async function signUp(email: string, pass: string, fullName?: string, returnTo?: string) {
     if (!supabase) {
       return { error: 'Authentication service is not configured.' };
     }
     const { error } = await supabase.auth.signUp({
       email,
       password: pass,
-      options: fullName ? { data: { full_name: fullName.trim() } } : undefined,
+      options: {
+        ...(fullName ? { data: { full_name: fullName.trim() } } : {}),
+        ...(returnTo === OFFICER_APPLICATION_LOGIN
+          ? { emailRedirectTo: window.location.origin + OFFICER_APPLICATION_LOGIN }
+          : {}),
+      },
     });
     if (error) return { error: error.message };
     return {};
@@ -359,7 +378,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  async function refreshRole() {
+  const refreshRole = useCallback(async () => {
     if (isDemoSession) {
       await fetchVerifiedDemoSession();
     } else if (user && accessToken) {
@@ -370,7 +389,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         String(user.user_metadata?.full_name || user.user_metadata?.name || '')
       );
     }
-  }
+  }, [isDemoSession, user, accessToken, fetchVerifiedDemoSession, fetchVerifiedRole]);
 
   async function signOut() {
     await fetch('/api/demo/auth', { method: 'DELETE' }).catch(() => null);

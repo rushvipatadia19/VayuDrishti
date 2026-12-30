@@ -1,31 +1,36 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/AuthContext';
+import { isOfficerApplicationIntent, postLoginDestination, OFFICER_APPLICATION_PATH, OFFICER_APPLICATION_SIGNUP, OFFICER_APPLICATION_LOGIN } from '@/lib/officerOnboarding';
 import '@/components/auth/auth.css';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 type LoginPortal = 'resident' | 'officer' | 'admin';
 
-function safeNextPath(raw: string | null): string | null {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
-  return raw;
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#F8EFE4] text-[#172E25] grid place-items-center" role="status">Loading sign in…</div>}>
+      <LoginForm />
+    </Suspense>
+  );
 }
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
-  const [nextPath, setNextPath] = useState<string | null>(null);
-
-  React.useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setNextPath(safeNextPath(params.get('next')));
-  }, []);
+  const params = useSearchParams();
+  const applicationIntent = isOfficerApplicationIntent(params.get('next'));
+  const requestedSignup = params.get('mode') === 'signup';
   const {
     user,
     displayName,
     role,
+    authState,
+    loading,
+    authError,
+    refreshRole,
     isDemoSession,
     signIn,
     signUp,
@@ -34,8 +39,8 @@ export default function LoginPage() {
     signOut,
   } = useAuth();
 
-  const [portal, setPortal] = useState<LoginPortal>('resident');
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [portal, setPortal] = useState<LoginPortal>(applicationIntent ? 'officer' : 'resident');
+  const [mode, setMode] = useState<AuthMode>(applicationIntent && requestedSignup ? 'signup' : 'signin');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,12 +51,31 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  const applying = applicationIntent && portal === 'officer';
+  const canRegister = portal === 'resident' || applying;
+
+  React.useEffect(() => {
+    if (applicationIntent) {
+      setPortal('officer');
+      setMode(requestedSignup ? 'signup' : 'signin');
+    }
+  }, [applicationIntent, requestedSignup]);
+
+  React.useEffect(() => {
+    if (applicationIntent && user && !isDemoSession && !loading && !submitting && authState === 'verified') {
+      router.replace(role === 'admin' ? '/admin' : OFFICER_APPLICATION_PATH);
+    }
+  }, [applicationIntent, user, isDemoSession, loading, submitting, authState, role, router]);
+
   function switchPortal(next: LoginPortal) {
     setPortal(next);
     setError(null);
     setMessage(null);
-    // Officers and admins cannot publicly sign up
-    if ((next === 'officer' || next === 'admin') && mode === 'signup') {
+    if (applicationIntent && next !== 'officer') {
+      // Choosing another role explicitly exits officer application intent.
+      router.replace('/login');
+    }
+    if ((next === 'admin' || (next === 'officer' && !applicationIntent)) && mode === 'signup') {
       setMode('signin');
     }
   }
@@ -64,6 +88,7 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading || submitting) return;
     setError(null);
     setMessage(null);
 
@@ -77,7 +102,7 @@ export default function LoginPage() {
     }
 
     if (mode === 'signup') {
-      if (portal !== 'resident') {
+      if (!canRegister) {
         setError('Only resident accounts can self-register. Apply as an officer or contact an administrator.');
         return;
       }
@@ -94,13 +119,13 @@ export default function LoginPage() {
         return;
       }
       setSubmitting(true);
-      const res = await signUp(email.trim(), password, fullName.trim());
+      const res = await signUp(email.trim(), password, fullName.trim(), applying ? OFFICER_APPLICATION_LOGIN : undefined);
       setSubmitting(false);
       if (res.error) {
         setError(res.error);
       } else {
         setMessage(
-          nextPath === '/apply-officer'
+          applying
             ? 'Account created. Check your inbox to verify your email, then sign in to finish your officer application.'
             : 'Account created. Check your inbox to verify your email, then sign in.'
         );
@@ -116,21 +141,17 @@ export default function LoginPage() {
       setError(res.error);
       return;
     }
-    if (portal === 'officer' && res.role !== 'officer' && res.role !== 'admin') {
-      await signOut();
-      setError('This account does not have officer access. Switch to Resident sign-in or apply as an officer.');
+    if (!res.role) {
+      setError('Unable to verify your account role. Please try again.');
       return;
     }
-    if (portal === 'admin' && res.role !== 'admin') {
+    const destination = postLoginDestination(res.role, portal, applying);
+    if (!destination) {
       await signOut();
       setError('This account does not have administrator access.');
       return;
     }
-    if (nextPath && (portal === 'resident' || res.role === 'officer' || res.role === 'admin')) {
-      router.push(nextPath);
-      return;
-    }
-    router.push(res.role === 'admin' ? '/admin' : '/overview');
+    router.replace(destination);
   }
 
   async function handleDemoLogin(target: 'resident' | 'officer') {
@@ -204,14 +225,24 @@ export default function LoginPage() {
                   {isDemoSession ? ', sample mode' : ''}).
                 </p>
               </div>
+              {authState === 'error' && (
+                <div role="alert" className="text-sm text-rose-800">{authError || 'Could not verify account role.'}</div>
+              )}
               <div className="flex flex-col gap-3 max-w-[280px]">
                 <button
                   type="button"
-                  onClick={() => router.push('/overview')}
+                  disabled={loading || authState !== 'verified'}
+                  onClick={() => router.push(role === 'admin' ? '/admin' : applicationIntent && !isDemoSession ? OFFICER_APPLICATION_PATH : '/overview')}
                   className="vayu-auth-btn inline-flex items-center justify-center min-h-[44px]"
                 >
-                  Open overview
+                  {role === 'admin' ? 'Open admin portal' : applicationIntent && !isDemoSession ? 'Continue officer application' : 'Open overview'}
                 </button>
+                {role === 'resident' && !isDemoSession && authState === 'verified' && !applicationIntent && (
+                  <Link href={OFFICER_APPLICATION_PATH} className="text-sm font-medium underline min-h-[44px]">Apply as officer</Link>
+                )}
+                {authState === 'error' && (
+                  <button type="button" onClick={() => void refreshRole()} className="text-sm underline min-h-[44px]">Retry role verification</button>
+                )}
                 <button
                   type="button"
                   onClick={async () => {
@@ -241,6 +272,7 @@ export default function LoginPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => switchPortal(tab)}
+                      disabled={submitting}
                       className={`flex-1 min-h-[44px] rounded-full text-sm font-medium capitalize transition-colors ${
                         active
                           ? 'bg-[#0B4939] text-[#F8EFE4]'
@@ -257,23 +289,23 @@ export default function LoginPage() {
                 <h1 className="vayu-auth-serif text-[38px] sm:text-[44px] leading-[1.06] text-[#172E25]">
                   {mode === 'signin'
                     ? portal === 'officer'
-                      ? 'Officer sign in'
+                      ? applying ? 'Continue officer application' : 'Officer sign in'
                       : portal === 'admin'
                         ? 'Administrator sign in'
                         : 'Welcome back'
                     : mode === 'signup'
-                      ? 'Create account'
+                      ? applying ? 'Create applicant account' : 'Create account'
                       : 'Reset password'}
                 </h1>
                 <p className="text-[15px] text-[#565D56] mt-2">
                   {mode === 'signin'
                     ? portal === 'officer'
-                      ? 'Sign in with an authorized officer account, or apply below.'
+                      ? applying ? 'Sign in with your existing account to submit or track your application.' : 'Sign in with an existing account. If you are not yet verified, you can apply.'
                       : portal === 'admin'
                         ? 'Sign in with an administrator account provisioned by the project owner.'
                         : 'Sign in to track your reports.'
                     : mode === 'signup'
-                      ? 'Register as a resident to file and follow reports.'
+                      ? applying ? 'Create an account, confirm your email and submit your department details. Officer access is granted only after admin approval.' : 'Register as a resident to file and follow reports.'
                       : 'We will send a password recovery link to your email.'}
                 </p>
               </div>
@@ -291,7 +323,7 @@ export default function LoginPage() {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                {mode === 'signup' && portal === 'resident' && (
+                {mode === 'signup' && canRegister && (
                   <div>
                     <label htmlFor="auth-fullname" className="block text-sm text-[#565D56]">
                       Full name
@@ -359,7 +391,7 @@ export default function LoginPage() {
                   </div>
                 )}
 
-                {mode === 'signup' && portal === 'resident' && (
+                {mode === 'signup' && canRegister && (
                   <>
                     <div>
                       <label htmlFor="auth-confirm" className="block text-sm text-[#565D56]">
@@ -376,7 +408,7 @@ export default function LoginPage() {
                       />
                     </div>
                     <p className="text-[13px] text-[#565D56]">
-                      Minimum 8 characters. Public registrations create Resident accounts only.
+                      Minimum 8 characters. {applying ? 'You will have resident permissions until approval.' : 'Public registrations create Resident accounts only.'}
                     </p>
                   </>
                 )}
@@ -395,25 +427,25 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || loading}
                   className="vayu-auth-btn w-full min-h-[44px] flex items-center justify-center cursor-pointer"
                 >
-                  {submitting
+                  {submitting || loading
                     ? 'Please wait…'
                     : mode === 'signin'
                       ? portal === 'officer'
-                        ? 'Sign in as officer'
+                        ? applying ? 'Sign in and continue' : 'Sign in as officer'
                         : portal === 'admin'
                           ? 'Sign in as admin'
                           : 'Sign in'
                       : mode === 'signup'
-                        ? 'Create account'
+                        ? applying ? 'Create applicant account' : 'Create account'
                         : 'Send reset link'}
                 </button>
               </form>
 
               {/* Mode toggle (no public sign-up in Officer mode) */}
-              {portal === 'resident' ? (
+              {canRegister ? (
                 <div className="text-center text-sm text-[#565D56]">
                   {mode === 'signin' ? (
                     <>
@@ -423,7 +455,7 @@ export default function LoginPage() {
                         onClick={() => switchMode('signup')}
                         className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1"
                       >
-                        Create account
+                        {applying ? 'Create applicant account' : 'Create account'}
                       </button>
                     </>
                   ) : (
@@ -442,9 +474,10 @@ export default function LoginPage() {
               ) : portal === 'officer' ? (
                 <p className="text-center text-sm text-[#565D56]">
                   Officer access is granted by an administrator.{' '}
-                  <Link href="/apply-officer" className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1">
+                  <Link href={OFFICER_APPLICATION_SIGNUP} className="text-[#172E25] underline hover:text-[#0B4939] font-medium min-h-[44px] px-1">
                     Apply as officer
                   </Link>
+                  {' · '}<Link href={OFFICER_APPLICATION_LOGIN} className="underline font-medium">Continue existing application</Link>
                 </p>
               ) : (
                 <p className="text-center text-sm text-[#565D56]">

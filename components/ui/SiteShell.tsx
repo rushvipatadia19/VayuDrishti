@@ -71,7 +71,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                   Report issue
                 </Link>
                 <Link
-                  href="/login"
+                  href={pathname === '/apply-officer' ? '/login?next=/apply-officer' : '/login'}
                   className="px-3.5 py-1.5 rounded-full bg-[#B0EFD1] text-[#103C32] text-xs font-semibold hover:bg-[#9ae5c1] transition-colors"
                 >
                   Sign in
