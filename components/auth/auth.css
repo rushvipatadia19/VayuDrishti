@@ -44,11 +44,13 @@
 .vayu-auth-input:-webkit-autofill:hover,
 .vayu-auth-input:-webkit-autofill:focus,
 .vayu-auth-input:-webkit-autofill:active {
-  -webkit-box-shadow: 0 0 0 1000px #f8efe4 inset;
-  box-shadow: 0 0 0 1000px #f8efe4 inset;
-  -webkit-text-fill-color: #172e25;
+  -webkit-box-shadow: 0 0 0 1000px transparent inset !important;
+  box-shadow: 0 0 0 1000px transparent inset !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: #172e25 !important;
   caret-color: #172e25;
-  transition: background-color 5000s ease-in-out 0s;
+  transition: background-color 999999s ease-in-out 0s;
 }
 
 .vayu-auth-btn {

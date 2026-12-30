@@ -131,6 +131,12 @@ export default function LoginPage() {
           className="w-full h-full object-cover object-right"
         />
         <div
+          className="absolute inset-y-0 left-0 w-[44%]"
+          style={{
+            background: 'linear-gradient(to right, #f8efe4 78%, rgba(248,239,228,0) 100%)',
+          }}
+        />
+        <div
           className="vayu-auth-mist absolute right-[6%] top-[12%] w-[38%] h-[36%] rounded-full blur-3xl"
           style={{
             background: 'radial-gradient(circle, rgba(248,239,228,0.45) 0%, rgba(239,166,117,0.16) 45%, transparent 72%)',
@@ -139,7 +145,7 @@ export default function LoginPage() {
       </div>
 
       {/* Left Editorial Column */}
-      <div className="relative z-10 w-full lg:w-[46%] min-h-screen flex flex-col justify-between px-6 sm:px-12 lg:pl-[8.5%] lg:pr-8 py-8">
+      <div className="relative z-10 w-full lg:w-[40%] lg:max-w-[520px] min-h-screen flex flex-col justify-between px-6 sm:px-10 lg:pl-[7%] lg:pr-8 py-6">
         <Link
           href="/"
           className="inline-flex items-center gap-2.5 text-[#0B4939] self-start min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4939] rounded"
