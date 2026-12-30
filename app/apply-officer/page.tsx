@@ -56,6 +56,26 @@ export default function ApplyOfficerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user?.id]);
 
+  // Auto-refresh verified role & status when an application is pending review
+  useEffect(() => {
+    if (!user || request?.status !== 'pending') return;
+    const sync = () => {
+      refreshRole().catch(() => null);
+      api<{ departments: Department[]; request: MyRequest | null }>('/api/officer/apply')
+        .then((res) => {
+          setDepartments(res.departments || []);
+          setRequest(res.request || null);
+        })
+        .catch(() => null);
+    };
+    const timer = window.setInterval(sync, 30_000);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', sync);
+    };
+  }, [user, request?.status, refreshRole]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;

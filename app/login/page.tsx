@@ -9,8 +9,19 @@ import '@/components/auth/auth.css';
 type AuthMode = 'signin' | 'signup' | 'forgot';
 type LoginPortal = 'resident' | 'officer' | 'admin';
 
+function safeNextPath(raw: string | null): string | null {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}
+
 export default function LoginPage() {
   const router = useRouter();
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setNextPath(safeNextPath(params.get('next')));
+  }, []);
   const {
     user,
     displayName,
@@ -88,7 +99,11 @@ export default function LoginPage() {
       if (res.error) {
         setError(res.error);
       } else {
-        setMessage('Account created. Check your inbox to verify your email, then sign in.');
+        setMessage(
+          nextPath === '/apply-officer'
+            ? 'Account created. Check your inbox to verify your email, then sign in to finish your officer application.'
+            : 'Account created. Check your inbox to verify your email, then sign in.'
+        );
         setMode('signin');
       }
       return;
@@ -109,6 +124,10 @@ export default function LoginPage() {
     if (portal === 'admin' && res.role !== 'admin') {
       await signOut();
       setError('This account does not have administrator access.');
+      return;
+    }
+    if (nextPath && (portal === 'resident' || res.role === 'officer' || res.role === 'admin')) {
+      router.push(nextPath);
       return;
     }
     router.push(res.role === 'admin' ? '/admin' : '/overview');
