@@ -5,37 +5,11 @@ import { getDemoOrAuthUser, isOfficerOrAdmin } from '@/lib/auth';
 import { getIncident } from '@/lib/db';
 import { demoGetIncident } from '@/lib/demo/store';
 import { logger } from '@/lib/logger';
+import { createRateLimiter } from '@/lib/rateLimit';
 
 export const maxDuration = 60;
 
-// In-memory per-instance rate limiter (not distributed across serverless instances)
-const CHAT_RATE_LIMIT = 20;
-const CHAT_RATE_WINDOW_MS = 60_000;
-const MAX_RATE_ENTRIES = 1000;
-const chatRateMap = new Map<string, number[]>();
-
-function isRateLimited(key: string): boolean {
-  const now = Date.now();
-  if (chatRateMap.size >= MAX_RATE_ENTRIES) {
-    for (const [k, timestamps] of chatRateMap) {
-      if (timestamps.every((t) => now - t >= CHAT_RATE_WINDOW_MS)) {
-        chatRateMap.delete(k);
-      }
-    }
-    if (chatRateMap.size >= MAX_RATE_ENTRIES) {
-      const oldest = chatRateMap.keys().next().value;
-      if (oldest) chatRateMap.delete(oldest);
-    }
-  }
-  const recent = (chatRateMap.get(key) ?? []).filter((t) => now - t < CHAT_RATE_WINDOW_MS);
-  if (recent.length >= CHAT_RATE_LIMIT) {
-    chatRateMap.set(key, recent);
-    return true;
-  }
-  recent.push(now);
-  chatRateMap.set(key, recent);
-  return false;
-}
+const isRateLimited = createRateLimiter(20, 60_000);
 
 const ChatMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),

@@ -143,11 +143,6 @@ export const CPCB_STANDARDS: Record<Pollutant, RegulatoryStandard> = {
   PM10: STANDARDS_REGISTRY[1],
 };
 
-export const ANNUAL_LIMITS: Record<Pollutant, number> = {
-  'PM2.5': 40,
-  PM10: 60,
-};
-
 export function getStandardForPollutant(pollutant: Pollutant): RegulatoryStandard {
   return CPCB_STANDARDS[pollutant];
 }

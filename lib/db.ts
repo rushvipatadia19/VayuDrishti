@@ -410,30 +410,6 @@ export async function getReadings(
   return camel.reverse();
 }
 
-export function findNearestStation(
-  stations: Station[],
-  lat: number,
-  lng: number
-): { station: Station; distanceKm: number } | null {
-  if (stations.length === 0) return null;
-  let best: Station | null = null;
-  let bestKm = Infinity;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  for (const s of stations) {
-    const dLat = toRad(s.lat - lat);
-    const dLng = toRad(s.lng - lng);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat)) * Math.cos(toRad(s.lat)) * Math.sin(dLng / 2) ** 2;
-    const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    if (km < bestKm) {
-      bestKm = km;
-      best = s;
-    }
-  }
-  return best ? { station: best, distanceKm: +bestKm.toFixed(1) } : null;
-}
-
 // ---------------------------------------------------------------------------
 // INCIDENTS — NO silent memory / seed fallback!
 // ---------------------------------------------------------------------------
@@ -1133,15 +1109,6 @@ export async function updateIncidentFields(
   }
 
   return updatedIncident;
-}
-
-export async function updateIncidentStatus(
-  id: string,
-  newStatus: CaseStatus,
-  reason?: string,
-  actor: { id: string; role: string } = { id: 'system', role: 'officer' }
-): Promise<Incident> {
-  return updateIncidentFields(id, { status: newStatus, reason }, actor);
 }
 
 // ---------------------------------------------------------------------------

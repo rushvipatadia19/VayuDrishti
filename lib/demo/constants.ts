@@ -35,6 +35,4 @@ export const DEMO_EXTRA_STAFF = [
   },
 ];
 
-export const DEMO_ACCOUNTS = [DEMO_RESIDENT_ACCOUNT, DEMO_OFFICER_ACCOUNT];
-
 export const DEMO_COOKIE_NAME = 'vayu_demo_session';

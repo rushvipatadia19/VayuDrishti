@@ -34,8 +34,3 @@ export function formatDateShort(isoString: string): string {
 
 export const formatDateOnly = formatDateShort;
 
-export function formatNumber(val: number | null | undefined, decimals = 1): string {
-  if (val === null || val === undefined || isNaN(val)) return '—';
-  return val.toFixed(decimals);
-}
-

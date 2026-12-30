@@ -33,15 +33,3 @@ export function getServerEnv(): ServerEnv {
   cachedEnv = parsed.data;
   return cachedEnv;
 }
-
-/**
- * Demo mode is strictly disabled in production — even if Supabase credentials are absent.
- * In development/test, it requires explicit opt-in via DEMO_MODE=true.
- */
-export function isDemoMode(): boolean {
-  const env = getServerEnv();
-  if (env.NODE_ENV === 'production') {
-    return false;
-  }
-  return env.DEMO_MODE === 'true';
-}
