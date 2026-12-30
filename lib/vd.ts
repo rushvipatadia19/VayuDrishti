@@ -117,7 +117,9 @@ export interface OfficerRequest {
   decidedBy: string | null;
   purgeAfter: string | null;
   applicantEmail?: string;
+  applicantName?: string;
   departmentName?: string;
+  jurisdiction?: string;
 }
 
 export async function getMyOfficerRequest(applicantId: string): Promise<OfficerRequest | null> {
@@ -144,16 +146,24 @@ export async function listOfficerRequests(): Promise<OfficerRequest[]> {
     .limit(200);
   if (error || !data) return [];
   const rows = vdCamel<OfficerRequest[]>(data);
-  const [{ data: profiles }, { data: depts }] = await Promise.all([
-    db.from('profiles').select('id, email, role').limit(1000),
-    db.from('vd_departments').select('id, name'),
+  const [profRes, deptRes] = await Promise.all([
+    db.from('profiles').select('id, email, role, full_name').limit(1000),
+    db.from('vd_departments').select('id, name, jurisdiction'),
   ]);
-  const pMap = new Map(((profiles || []) as { id: string; email?: string; role?: string }[]).map((p) => [p.id, p]));
-  const dMap = new Map(((depts || []) as { id: string; name: string }[]).map((d) => [d.id, d.name]));
+  let profiles = profRes.data as { id: string; email?: string; role?: string; full_name?: string | null }[] | null;
+  if (profRes.error) {
+    const fallback = await db.from('profiles').select('id, email, role').limit(1000);
+    profiles = fallback.data as { id: string; email?: string; role?: string }[] | null;
+  }
+  const depts = deptRes.data as { id: string; name: string; jurisdiction?: string }[] | null;
+  const pMap = new Map((profiles || []).map((p) => [p.id, p]));
+  const dMap = new Map((depts || []).map((d) => [d.id, d]));
   return rows.map((r) => ({
     ...r,
     applicantEmail: pMap.get(r.applicantId)?.email,
-    departmentName: dMap.get(r.departmentId),
+    applicantName: pMap.get(r.applicantId)?.full_name ?? undefined,
+    departmentName: dMap.get(r.departmentId)?.name,
+    jurisdiction: dMap.get(r.departmentId)?.jurisdiction,
   }));
 }
 

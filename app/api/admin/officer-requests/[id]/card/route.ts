@@ -36,5 +36,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   logger.info('Officer card accessed', { adminId: user.id, requestId: id });
 
-  return ok({ signedUrl: signed.signedUrl, expiresInSeconds: 120 });
+  const lower = objectKey.toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  const mediaType = isPdf
+    ? 'application/pdf'
+    : lower.endsWith('.png')
+      ? 'image/png'
+      : lower.endsWith('.webp')
+        ? 'image/webp'
+        : 'image/jpeg';
+
+  return ok({ signedUrl: signed.signedUrl, expiresInSeconds: 120, isPdf, mediaType });
 }

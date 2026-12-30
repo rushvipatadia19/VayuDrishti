@@ -11,12 +11,25 @@ import { Skeleton } from '@/components/ui/Skeleton';
 interface OfficerRequest {
   id: string;
   applicantId: string;
+  applicantName?: string;
   applicantEmail?: string;
   departmentId: string;
   departmentName?: string;
+  jurisdiction?: string;
+  objectKey?: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'suspended';
   reason: string | null;
   submittedAt: string;
+}
+
+interface CardPreviewState {
+  requestId: string;
+  label: string;
+  url: string | null;
+  isPdf: boolean;
+  loading: boolean;
+  error: string | null;
+  zoom: number;
 }
 
 interface Department {
@@ -36,6 +49,9 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [reviewedCards, setReviewedCards] = useState<Record<string, boolean>>({});
+  const [confirmedCards, setConfirmedCards] = useState<Record<string, boolean>>({});
+  const [preview, setPreview] = useState<CardPreviewState | null>(null);
   const [deptName, setDeptName] = useState('');
   const [deptJurisdiction, setDeptJurisdiction] = useState('');
   const [deptCats, setDeptCats] = useState<string[]>(['air']);
@@ -82,11 +98,37 @@ export default function AdminPage() {
 
   async function viewCard(req: OfficerRequest) {
     setError(null);
+    const label = req.applicantName || req.applicantEmail || 'Applicant';
+    setPreview({ requestId: req.id, label, url: null, isPdf: false, loading: true, error: null, zoom: 1 });
     try {
-      const res = await api<{ signedUrl: string }>(`/api/admin/officer-requests/${encodeURIComponent(req.id)}/card`);
-      window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
+      const res = await api<{ signedUrl: string; isPdf?: boolean; mediaType?: string }>(
+        `/api/admin/officer-requests/${encodeURIComponent(req.id)}/card`
+      );
+      if (!res?.signedUrl) {
+        setPreview({
+          requestId: req.id,
+          label,
+          url: null,
+          isPdf: false,
+          loading: false,
+          error: 'No preview URL was returned for this department card.',
+          zoom: 1,
+        });
+        return;
+      }
+      const isPdf = Boolean(res.isPdf || res.mediaType === 'application/pdf' || /\.pdf(\?|$)/i.test(res.signedUrl));
+      setReviewedCards((prev) => ({ ...prev, [req.id]: true }));
+      setPreview({ requestId: req.id, label, url: res.signedUrl, isPdf, loading: false, error: null, zoom: 1 });
     } catch (err) {
-      setError((err as Error).message);
+      setPreview({
+        requestId: req.id,
+        label,
+        url: null,
+        isPdf: false,
+        loading: false,
+        error: (err as Error).message || 'Could not load department ID card preview.',
+        zoom: 1,
+      });
     }
   }
 
@@ -194,43 +236,205 @@ export default function AdminPage() {
           <p className="text-xs text-[#5B7066]">No officer applications yet.</p>
         ) : (
           <ul className="divide-y divide-[#EEF3EF]">
-            {requests.map((r) => (
-              <li key={r.id} className="py-3 space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-semibold text-[#103C32]">{r.applicantEmail || r.applicantId}</span>
-                    <span className="text-[#5B7066]"> · {r.departmentName || r.departmentId}</span>
+            {requests.map((r) => {
+              const displayApplicant = r.applicantName
+                ? `${r.applicantName}${r.applicantEmail ? ` (${r.applicantEmail})` : ''}`
+                : r.applicantEmail || 'Unnamed applicant';
+              const submittedLabel = r.submittedAt
+                ? new Date(r.submittedAt).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                : 'Date unavailable';
+              const canApprove = Boolean(reviewedCards[r.id] && confirmedCards[r.id]);
+              return (
+                <li key={r.id} className="py-3.5 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[#103C32] text-sm">{displayApplicant}</div>
+                      <div className="text-[#5B7066]">
+                        {r.departmentName || 'Department unavailable'}
+                        {r.jurisdiction ? ` · ${r.jurisdiction}` : ''}
+                        {` · Submitted ${submittedLabel}`}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32] font-semibold capitalize">
+                      {r.status}
+                    </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#EFF5F1] text-[#103C32] font-semibold capitalize">{r.status}</span>
-                </div>
-                {r.reason && <div className="text-[#4A5F55]">Note: {r.reason}</div>}
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Decision reason (required for reject/suspend)"
-                    value={reasons[r.id] || ''}
-                    onChange={(e) => setReasons((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                    className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-[#D5E1DA] bg-white text-xs"
-                    aria-label="Decision reason"
-                  />
+                  {r.reason && <div className="text-[#4A5F55]">Note: {r.reason}</div>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => viewCard(r)}
+                      className="text-xs px-3 py-1.5 min-h-[36px] rounded-full"
+                    >
+                      {r.objectKey === null ? 'Card unavailable' : 'View card'}
+                    </Button>
+                    <input
+                      type="text"
+                      placeholder="Decision reason (required for reject/suspend)"
+                      value={reasons[r.id] || ''}
+                      onChange={(e) => setReasons((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                      className="flex-1 min-w-[200px] px-2.5 py-1.5 min-h-[36px] rounded-lg border border-[#D5E1DA] bg-white text-xs"
+                      aria-label="Decision reason"
+                    />
+                    {r.status === 'pending' && (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => decide(r, 'approved')}
+                          disabled={!canApprove}
+                          title={!canApprove ? 'Review the department ID card and confirm verification first' : undefined}
+                          className="bg-[#103C32] text-white text-xs px-3 py-1.5 min-h-[36px] rounded-full disabled:opacity-50"
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => decide(r, 'rejected')}
+                          className="text-xs px-3 py-1.5 min-h-[36px] rounded-full"
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                    {r.status === 'approved' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => decide(r, 'suspended')}
+                        className="text-xs px-3 py-1.5 min-h-[36px] rounded-full text-rose-700"
+                      >
+                        Suspend
+                      </Button>
+                    )}
+                  </div>
                   {r.status === 'pending' && (
-                    <>
-                      <Button type="button" onClick={() => decide(r, 'approved')} className="bg-[#103C32] text-white text-xs px-3 py-1.5 rounded-full">Approve</Button>
-                      <Button type="button" variant="secondary" onClick={() => decide(r, 'rejected')} className="text-xs px-3 py-1.5 rounded-full">Reject</Button>
-                    </>
+                    <label className="inline-flex items-center gap-2 text-xs text-[#355246] pt-0.5">
+                      <input
+                        type="checkbox"
+                        className="accent-[#103C32]"
+                        disabled={!reviewedCards[r.id]}
+                        checked={Boolean(confirmedCards[r.id])}
+                        onChange={(e) =>
+                          setConfirmedCards((prev) => ({ ...prev, [r.id]: e.target.checked }))
+                        }
+                      />
+                      <span>
+                        {reviewedCards[r.id]
+                          ? 'I have reviewed this department ID card and confirm verification.'
+                          : 'Click "View card" above to review the ID card before approving.'}
+                      </span>
+                    </label>
                   )}
-                  {r.status === 'approved' && (
-                    <Button type="button" variant="secondary" onClick={() => decide(r, 'suspended')} className="text-xs px-3 py-1.5 rounded-full text-rose-700">Suspend</Button>
-                  )}
-                  {r.status !== 'pending' && (
-                    <Button type="button" variant="secondary" onClick={() => viewCard(r)} className="text-xs px-3 py-1.5 rounded-full">View card (2 min link)</Button>
-                  )}
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>
+
+      {preview && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Department ID card preview for ${preview.label}`}
+        >
+          <div className="bg-white rounded-2xl border border-[#DCE7DF] w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 py-3 border-b border-[#EEF3EF] flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-[#103C32] truncate">
+                  ID card preview — {preview.label}
+                </div>
+                <div className="text-xs text-[#5B7066]">Private short-lived link (expires in 2 minutes)</div>
+              </div>
+              <div className="flex items-center gap-2">
+                {preview.url && !preview.isPdf && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setPreview((p) => (p ? { ...p, zoom: Math.max(0.5, Number((p.zoom - 0.25).toFixed(2))) } : p))}
+                      className="text-xs px-2.5 py-1 rounded-full"
+                    >
+                      Zoom out
+                    </Button>
+                    <span className="text-xs text-[#355246] tabular-nums w-12 text-center">
+                      {Math.round(preview.zoom * 100)}%
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setPreview((p) => (p ? { ...p, zoom: Math.min(3, Number((p.zoom + 0.25).toFixed(2))) } : p))}
+                      className="text-xs px-2.5 py-1 rounded-full"
+                    >
+                      Zoom in
+                    </Button>
+                  </>
+                )}
+                {preview.url && (
+                  <a
+                    href={preview.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-[#087C68] underline px-2"
+                  >
+                    Open in tab
+                  </a>
+                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setPreview(null)}
+                  className="text-xs px-3 py-1 rounded-full"
+                >
+                  Close
+                </Button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-[#F4F5F0] p-4 flex items-center justify-center min-h-[320px]">
+              {preview.loading && <p className="text-sm text-[#4A5F55]">Loading secure preview…</p>}
+              {!preview.loading && preview.error && (
+                <div role="alert" className="max-w-md rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-800 text-center space-y-2">
+                  <p className="font-semibold">Document preview unavailable</p>
+                  <p>{preview.error}</p>
+                </div>
+              )}
+              {!preview.loading && preview.url && preview.isPdf && (
+                <iframe
+                  src={preview.url}
+                  title={`Department ID card PDF for ${preview.label}`}
+                  className="w-full h-[65vh] rounded-lg border border-[#DCE7DF] bg-white"
+                />
+              )}
+              {!preview.loading && preview.url && !preview.isPdf && (
+                <img
+                  src={preview.url}
+                  alt={`Department ID card for ${preview.label}`}
+                  style={{ transform: `scale(${preview.zoom})`, transformOrigin: 'center center' }}
+                  onError={() =>
+                    setPreview((p) =>
+                      p
+                        ? {
+                            ...p,
+                            url: null,
+                            error: 'The temporary preview link expired or the image could not be loaded. Close and click View card again.',
+                          }
+                        : p
+                    )
+                  }
+                  className="max-w-full max-h-[65vh] rounded-lg border border-[#DCE7DF] bg-white transition-transform"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <Card className="p-5 space-y-3">
