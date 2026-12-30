@@ -19,7 +19,6 @@ import {
 } from '@/lib/vd';
 
 export const maxDuration = 60;
-
 const ChatMessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string().min(1).max(8000),

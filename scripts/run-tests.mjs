@@ -43,10 +43,9 @@ fs.writeFileSync(
   )
 );
 
-const tscBin = path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
-const compile = spawnSync(tscBin, ['-p', tsconfigPath], {
+const tscBin = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+const compile = spawnSync(process.execPath, [tscBin, '-p', tsconfigPath], {
   stdio: 'inherit',
-  shell: process.platform === 'win32',
 });
 if (compile.status !== 0) {
   process.exit(compile.status ?? 1);

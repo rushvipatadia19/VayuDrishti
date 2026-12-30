@@ -11,8 +11,8 @@ const PageFallback = () => (
   </div>
 );
 
-const AirtraceHomeView = dynamic(
-  () => import('@/components/airtrace/AirtraceHomeView').then((mod) => ({ default: mod.AirtraceHomeView })),
+const LivingEcosystemLanding = dynamic(
+  () => import('@/components/landing/LivingEcosystemLanding').then((mod) => ({ default: mod.LivingEcosystemLanding })),
   { loading: PageFallback }
 );
 
@@ -35,5 +35,5 @@ export default function HomePage() {
     return <PageFallback />;
   }
 
-  return <AirtraceHomeView />;
+  return <LivingEcosystemLanding />;
 }

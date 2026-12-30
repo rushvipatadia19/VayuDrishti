@@ -71,25 +71,3 @@ export function pm10ToAqi(pm10: number): { aqi: number; aqiBucket: AqiBucket } {
   const aqi = linearSubIndex(pm10, PM10_BREAKPOINTS);
   return { aqi, aqiBucket: getBand(aqi).label };
 }
-
-/**
- * Combined PM-based AQI (max of PM2.5 and PM10 sub-indices).
- * Note: Official CPCB AQI requires at least 3 pollutants including PM.
- */
-export function combinedPmAqi(
-  pm25: number | null | undefined,
-  pm10: number | null | undefined
-): { aqi: number | null; aqiBucket: AqiBucket } {
-  const candidates: number[] = [];
-  if (pm25 !== null && pm25 !== undefined && !Number.isNaN(pm25) && pm25 >= 0) {
-    candidates.push(pm25ToAqi(pm25).aqi);
-  }
-  if (pm10 !== null && pm10 !== undefined && !Number.isNaN(pm10) && pm10 >= 0) {
-    candidates.push(pm10ToAqi(pm10).aqi);
-  }
-  if (candidates.length === 0) {
-    return { aqi: null, aqiBucket: 'Unknown' };
-  }
-  const maxAqi = Math.max(...candidates);
-  return { aqi: maxAqi, aqiBucket: getBand(maxAqi).label };
-}

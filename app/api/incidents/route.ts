@@ -13,6 +13,7 @@ import { CreateIncidentSchema } from '@/lib/schemas';
 import { getAuthenticatedUser, getDemoOrAuthUser } from '@/lib/auth';
 import { getDemoUserFromRequest } from '@/lib/demo/auth';
 import { demoCreateIncident, getDemoWorkspace } from '@/lib/demo/store';
+import { createRateLimiter } from '@/lib/rateLimit';
 
 export async function GET(req: NextRequest) {
   const demoUser = getDemoUserFromRequest(req);
@@ -34,34 +35,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// In-memory per-instance rate limiter (not distributed across serverless instances)
-const INCIDENT_RATE_LIMIT = 15;
-const INCIDENT_RATE_WINDOW_MS = 60_000;
-const MAX_INCIDENT_RATE_ENTRIES = 1000;
-const incidentRateMap = new Map<string, number[]>();
-
-function isIncidentRateLimited(key: string): boolean {
-  const now = Date.now();
-  if (incidentRateMap.size >= MAX_INCIDENT_RATE_ENTRIES) {
-    for (const [k, timestamps] of incidentRateMap) {
-      if (timestamps.every((t) => now - t >= INCIDENT_RATE_WINDOW_MS)) {
-        incidentRateMap.delete(k);
-      }
-    }
-    if (incidentRateMap.size >= MAX_INCIDENT_RATE_ENTRIES) {
-      const oldest = incidentRateMap.keys().next().value;
-      if (oldest) incidentRateMap.delete(oldest);
-    }
-  }
-  const recent = (incidentRateMap.get(key) ?? []).filter((t) => now - t < INCIDENT_RATE_WINDOW_MS);
-  if (recent.length >= INCIDENT_RATE_LIMIT) {
-    incidentRateMap.set(key, recent);
-    return true;
-  }
-  recent.push(now);
-  incidentRateMap.set(key, recent);
-  return false;
-}
+const isIncidentRateLimited = createRateLimiter(15, 60_000);
 
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('authorization');

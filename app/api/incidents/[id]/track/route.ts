@@ -3,30 +3,11 @@ import { ok, fail } from '@/lib/response';
 import { DbError, getIncident, toPublicTrackSummary } from '@/lib/db';
 import { getDemoUserFromRequest } from '@/lib/demo/auth';
 import { demoGetIncident } from '@/lib/demo/store';
+import { createRateLimiter } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
-// In-memory per-instance rate limiter (document distributed Redis/Upstash needed on multi-instance prod)
-const TRACK_RATE_LIMIT = 30;
-const TRACK_WINDOW_MS = 60_000;
-const trackRateMap = new Map<string, number[]>();
-
-function isTrackRateLimited(key: string): boolean {
-  const now = Date.now();
-  if (trackRateMap.size > 1000) {
-    for (const [k, list] of trackRateMap) {
-      if (list.every((t) => now - t >= TRACK_WINDOW_MS)) trackRateMap.delete(k);
-    }
-  }
-  const recent = (trackRateMap.get(key) ?? []).filter((t) => now - t < TRACK_WINDOW_MS);
-  if (recent.length >= TRACK_RATE_LIMIT) {
-    trackRateMap.set(key, recent);
-    return true;
-  }
-  recent.push(now);
-  trackRateMap.set(key, recent);
-  return false;
-}
+const isTrackRateLimited = createRateLimiter(30, 60_000);
 
 export async function GET(
   req: NextRequest,

@@ -67,18 +67,28 @@ Verified against `package.json`:
 
 ```text
 ├── app/
-│   ├── analytics/          # Unified Analytics page
-│   ├── api/                # Next.js Route Handlers (analyze, chat, demo, evidence, geocode, incidents, news, officer, stations)
-│   ├── cases/              # Case queue & [id] detail views
+│   ├── analytics/          # Regional analytics page
+│   ├── api/                # Route Handlers (analyze, chat, demo, evidence, geocode, incidents, news, notifications, officer, stations)
+│   ├── cases/              # Case queue & /cases/[id] detail views
 │   ├── compliance/         # Compliance view
 │   ├── login/              # Auth & password reset
 │   ├── monitoring/         # Monitoring view
-│   ├── overview/           # Dashboard overview
+│   ├── notifications/      # Notification inbox
+│   ├── overview/           # Role-aware dashboard overview
 │   ├── report/             # Incident submission form
+│   ├── updates/            # Community updates & news feed
 │   └── layout.tsx          # Root layout & font variables
-├── components/             # UI, dashboard, case, chat, landing, and report components
+├── components/
+│   ├── airtrace/           # Landing-page report flow, complaint tracking, footer
+│   ├── case/               # Case detail, status control, timeline, research panel
+│   ├── chat/               # Vayu Assistant
+│   ├── dashboard/          # Map, stations, charts, overview
+│   ├── landing/            # Public landing experience (WebGL + static fallback)
+│   ├── officer/            # Officer queue, overview, monitoring, compliance views
+│   ├── report/             # Report form, location search, photo upload
+│   └── ui/                 # Shared primitives (Button, Card, Badge, Sidebar, SiteShell, states)
 ├── data/                   # Static seed & AI cache JSON
-├── docs/                   # Architecture, backend, database, and API contract docs
+├── docs/                   # PRD, TRD, architecture, API contract, UI/UX docs
 ├── lib/
 │   ├── __tests__/          # Unit tests (node:test)
 │   ├── demo/               # Isolated demo auth, dataset, and in-memory store
@@ -87,11 +97,13 @@ Verified against `package.json`:
 │   ├── analysis.ts         # Deterministic z-score, threshold, and data-quality engine
 │   ├── db.ts               # Supabase data access & RPC wrappers
 │   ├── pdf.ts              # Client-side PDF report generator
+│   ├── rateLimit.ts        # Shared in-memory sliding-window limiter
 │   ├── research.ts         # Tavily search & domain classification
-│   ├── safeUrl.ts          # URL & HTML escaping helpers
+│   ├── safeUrl.ts          # Safe URL validation
 │   ├── schemas.ts          # Zod request/response schemas
 │   └── standards.ts        # CPCB NAAQS 2009 standards registry
-└── supabase/migrations/    # Incremental SQL migrations (001–005)
+├── scripts/                # Test runner, seed scripts, integration checks
+└── supabase/migrations/    # Incremental SQL migrations (000–006 + pre/postflight checks)
 ```
 
 ---
@@ -126,6 +138,7 @@ Open `http://localhost:3000`.
 | `build` | `next build` | Build production bundle |
 | `start` | `next start` | Start production server |
 | `typecheck` | `tsc --noEmit` | Run TypeScript type checking |
+| `test` | `node scripts/run-tests.mjs` | Run unit tests and integration regression checks |
 | `lint` | `echo ...` | Prints reminder to run `npm run typecheck` (no ESLint config installed) |
 
 ---
