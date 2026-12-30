@@ -107,7 +107,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applyDemoSession]);
 
   const fetchVerifiedRole = useCallback(
-    async (token: string | null, expectedUserId: string, fallbackEmail?: string): Promise<UserRole | null> => {
+    async (
+      token: string | null,
+      expectedUserId: string,
+      fallbackEmail?: string,
+      preferredName?: string
+    ): Promise<UserRole | null> => {
       const seq = ++reqSeqRef.current;
       if (!token) {
         if (seq === reqSeqRef.current) {
@@ -153,7 +158,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ? serverRole
             : 'resident';
         setRole(resolvedRole);
-        setDisplayName((fallbackEmail || json?.data?.email || 'User').split('@')[0]);
+        const resolvedName =
+          preferredName?.trim() || (fallbackEmail || json?.data?.email || 'User').split('@')[0];
+        setDisplayName(resolvedName);
         setAuthError(null);
         setAuthState('verified');
         return resolvedRole;
@@ -202,7 +209,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsDemoSession(false);
         setRole('resident');
         setAuthState('checking');
-        await fetchVerifiedRole(session.access_token, session.user.id, session.user.email);
+        await fetchVerifiedRole(
+          session.access_token,
+          session.user.id,
+          session.user.email,
+          String(session.user.user_metadata?.full_name || session.user.user_metadata?.name || '')
+        );
       } else {
         clearIdentity('guest');
       }
@@ -227,7 +239,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsDemoSession(false);
         setRole('resident');
         setAuthState('checking');
-        await fetchVerifiedRole(session.access_token, session.user.id, session.user.email);
+        await fetchVerifiedRole(
+          session.access_token,
+          session.user.id,
+          session.user.email,
+          String(session.user.user_metadata?.full_name || session.user.user_metadata?.name || '')
+        );
         if (active) setLoading(false);
       }
     });
@@ -258,7 +275,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsDemoSession(false);
       setRole('resident');
       setAuthState('checking');
-      const verifiedRole = await fetchVerifiedRole(data.session.access_token, data.session.user.id, data.session.user.email);
+      const verifiedRole = await fetchVerifiedRole(
+        data.session.access_token,
+        data.session.user.id,
+        data.session.user.email,
+        String(data.session.user.user_metadata?.full_name || data.session.user.user_metadata?.name || '')
+      );
       setLoading(false);
       return { role: verifiedRole ?? 'resident' };
     }
@@ -341,7 +363,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isDemoSession) {
       await fetchVerifiedDemoSession();
     } else if (user && accessToken) {
-      await fetchVerifiedRole(accessToken, user.id, user.email);
+      await fetchVerifiedRole(
+        accessToken,
+        user.id,
+        user.email,
+        String(user.user_metadata?.full_name || user.user_metadata?.name || '')
+      );
     }
   }
 

@@ -346,18 +346,18 @@ function DashboardViewInner() {
         aria-label="Interactive air quality map and selected station"
         className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch scroll-mt-4"
       >
-        <div className="lg:col-span-8 min-w-0">
+        <div className="lg:col-span-8 min-w-0 h-full">
           {stationsError ? (
             <ErrorBanner message={stationsError} onRetry={fetchStations} />
           ) : loadingStations ? (
-            <Skeleton className="h-[340px] sm:h-[390px] w-full rounded-2xl" />
+            <Skeleton className="h-[380px] sm:h-[420px] lg:h-full lg:min-h-[420px] w-full rounded-2xl" />
           ) : (
             <IndiaMap
               stations={stations}
               selectedStationId={selectedStationId}
               onSelectStation={handleSelectStation}
               newsItems={news}
-              heightClassName="h-[340px] sm:h-[390px]"
+              heightClassName="h-[380px] sm:h-[420px] lg:h-full lg:min-h-[420px]"
             />
           )}
         </div>

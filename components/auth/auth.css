@@ -40,6 +40,17 @@
   box-shadow: 0 1px 0 0 #0b4939;
 }
 
+.vayu-auth-input:-webkit-autofill,
+.vayu-auth-input:-webkit-autofill:hover,
+.vayu-auth-input:-webkit-autofill:focus,
+.vayu-auth-input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #f8efe4 inset;
+  box-shadow: 0 0 0 1000px #f8efe4 inset;
+  -webkit-text-fill-color: #172e25;
+  caret-color: #172e25;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 .vayu-auth-btn {
   background-color: #0b4939;
   color: #f8efe4;
