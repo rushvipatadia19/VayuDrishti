@@ -123,18 +123,21 @@ export default function LoginPage() {
 
   return (
     <div className="vayu-auth-shell min-h-screen w-full relative overflow-hidden flex flex-col lg:flex-row">
-      {/* Right-side illustrated plume landscape (kept in its own right-side region) */}
-      <div
-        className="hidden lg:block absolute inset-y-0 right-0 w-[56%] pointer-events-none select-none overflow-hidden"
-        aria-hidden="true"
-      >
+      {/* Right-side illustrated plume landscape */}
+      <div className="hidden lg:block absolute inset-0 pointer-events-none select-none" aria-hidden="true">
         <img
           src="/auth/login-landscape.jpg"
           alt=""
-          className="w-full h-full object-contain object-right"
+          className="w-full h-full object-cover object-right"
         />
         <div
-          className="vayu-auth-mist absolute right-[10%] top-[12%] w-[45%] h-[36%] rounded-full blur-3xl"
+          className="absolute inset-y-0 left-0 w-[44%]"
+          style={{
+            background: 'linear-gradient(to right, #f8efe4 78%, rgba(248,239,228,0) 100%)',
+          }}
+        />
+        <div
+          className="vayu-auth-mist absolute right-[6%] top-[12%] w-[38%] h-[36%] rounded-full blur-3xl"
           style={{
             background: 'radial-gradient(circle, rgba(248,239,228,0.45) 0%, rgba(239,166,117,0.16) 45%, transparent 72%)',
           }}
