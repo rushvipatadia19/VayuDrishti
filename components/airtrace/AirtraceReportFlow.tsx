@@ -12,7 +12,7 @@ export function AirtraceReportFlow() {
   const router = useRouter();
 
   return (
-    <section id="report-flow" className="py-24 bg-[#1b412c] text-[#f5f5e9] border-t border-[#235338]">
+    <section id="report-flow" className="py-24 bg-[#07160f] text-[#f5f5e9] border-t border-white/10">
       <div className="max-w-4xl mx-auto px-6 lg:px-12">
         {/* Eyebrow */}
         <div className="text-xs font-bold tracking-[0.25em] text-[#a3b899] uppercase font-mono mb-3">

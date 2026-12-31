@@ -90,13 +90,12 @@ export function LivingHeader({
           >
             How it works
           </button>
-          <button
-            type="button"
-            onClick={() => handleLink('track')}
+          <Link
+            href="/cases"
             className="hover:text-[#FFAB79] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFAB79] rounded"
           >
             Track report
-          </button>
+          </Link>
           <Link
             href="/login"
             className="vayu-btn-outline inline-flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium"
@@ -171,9 +170,13 @@ export function LivingHeader({
             <button type="button" onClick={() => handleLink('how-it-works')} className="text-left py-2.5 border-b border-white/10">
               How it works
             </button>
-            <button type="button" onClick={() => handleLink('track')} className="text-left py-2.5 border-b border-white/10">
+            <Link
+              href="/cases"
+              onClick={() => setMenuOpen(false)}
+              className="py-2.5 border-b border-white/10 text-left"
+            >
               Track report
-            </button>
+            </Link>
             <button type="button" onClick={() => handleLink('report-flow')} className="text-left py-2.5 border-b border-white/10 text-[#FFAB79]">
               Report an issue ↗
             </button>

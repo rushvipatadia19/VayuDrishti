@@ -11,10 +11,10 @@ import { ENVIRONMENT_HOTSPOTS, STORY_BEATS, STORY_TABS } from './content';
 import type { HotspotId, StoryTabId } from './types';
 import { useMotionPreferences } from './useReducedMotionAndPrefs';
 import { LivingHeader } from './LivingHeader';
-import { NightMapSection } from './NightMapSection';
-import { DashboardShowcase } from './DashboardShowcase';
+import { ProblemSection } from './ProblemSection';
+import { RealmsSection } from './RealmsSection';
+import { CtaSection } from './CtaSection';
 import { AirtraceReportFlow } from '@/components/airtrace/AirtraceReportFlow';
-import { AirtraceTrackComplaint } from '@/components/airtrace/AirtraceTrackComplaint';
 import { AirtraceFooter } from '@/components/airtrace/AirtraceFooter';
 
 // Lazy-load the photorealistic WebGL GLSL shader canvas strictly on the client
@@ -37,7 +37,6 @@ export function LivingEcosystemLanding() {
   const [activeBeat, setActiveBeat] = useState<number>(0);
   const [pinVisible, setPinVisible] = useState(false);
   const [reportOpen, setReportOpen] = useState(true);
-  const [trackOpen, setTrackOpen] = useState(true);
 
   // Continuous normalized progress (0..1) mutated by GSAP ScrollTrigger outside React state
   const progressRef = useRef<number>(0);
@@ -56,7 +55,6 @@ export function LivingEcosystemLanding() {
   // Jump cleanly to any named section or sticky journey progress (including #explore-environment & #how-it-works)
   const handleJump = useCallback((id: string) => {
     if (id === 'report-flow') setReportOpen(true);
-    if (id === 'track') setTrackOpen(true);
 
     // Sticky journey milestones scroll directly to the matching camera angle!
     if (journeyRef.current && !useStaticFallback) {
@@ -152,7 +150,7 @@ export function LivingEcosystemLanding() {
         const p = self.progress;
         progressRef.current = p;
 
-        // Scene 01 Pond Hero: steady hold 0..0.15, calm fade 0.15..0.27
+        // Scene 01 Waterfront Hero: steady hold 0..0.15, calm fade 0.15..0.27
         if (heroOverlayRef.current) {
           const heroAlpha = Math.max(0, 1 - Math.max(0, (p - 0.15) / 0.12));
           const active = heroAlpha > 0.08;
@@ -212,11 +210,11 @@ export function LivingEcosystemLanding() {
           onJump={handleJump}
         />
 
-        {/* 01 · Static Pond Hero */}
+        {/* 01 · Static Sunset Waterfront Hero */}
         <section id="living-pond" className="relative min-h-screen flex items-center overflow-hidden bg-[#04251f]">
           <img
-            src="/landing/poster-pond.jpg"
-            alt="Deep jade koi pond with lily pads and dappled sunlight"
+            src="/landing/poster-sunset.jpg"
+            alt="Mumbai waterfront skyline and sea bridge at golden hour"
             className="absolute inset-0 w-full h-full object-cover object-[72%_50%] sm:object-center"
           />
           <div className="absolute inset-0 vayu-scrim-hero" aria-hidden="true" />
@@ -224,20 +222,21 @@ export function LivingEcosystemLanding() {
             <h1 className="vayu-hero-title vayu-serif">
               Notice a change?
               <br />
-              <span className="vayu-serif-italic">Report it here.</span>
+              <span className="vayu-serif-italic vayu-accent">Report</span>{' '}
+              <span className="vayu-serif-italic">it here.</span>
             </h1>
             <p className="text-[18px] sm:text-[21px] text-[#F5F5ED]/90 mt-6 max-w-lg leading-snug">
               Report pollution near you and follow the response from first alert to action.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-6">
-              <button type="button" onClick={() => handleJump('report-flow')} className="vayu-btn-peach px-6 py-3 text-[15px] inline-flex items-center gap-2">
-                <span>Report an issue</span>
+              <button type="button" onClick={() => handleJump('report-flow')} className="vayu-btn-sunset px-6 py-3 text-[15px] inline-flex items-center gap-2">
+                <span>Report Incident</span>
                 <span aria-hidden="true">↗</span>
               </button>
-              <button type="button" onClick={() => handleJump('track')} className="text-[15px] text-[#F5F5ED] hover:text-[#FFAB79] transition-colors inline-flex items-center gap-2">
-                <span>Track a report</span>
+              <Link href="/cases" className="text-[15px] text-[#F5F5ED] hover:text-[#FFAB79] transition-colors inline-flex items-center gap-2">
+                <span>Track Report</span>
                 <span aria-hidden="true">→</span>
-              </button>
+              </Link>
             </div>
           </div>
           <button
@@ -280,11 +279,11 @@ export function LivingEcosystemLanding() {
           </div>
         </section>
 
-        {/* 04 · Sunset Story (Static poster fallback) */}
+        {/* 04 · Sunset Story (Static night poster fallback) */}
         <section id="how-it-works" className="relative min-h-[680px] flex items-center overflow-hidden bg-[#0a2326]">
           <img
-            src="/landing/poster-sunset.jpg"
-            alt="Sunset over Mumbai-inspired skyline and cable-stayed bridge"
+            src="/landing/poster-night.jpg"
+            alt="Mumbai waterfront skyline and sea bridge lit at night"
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div className="absolute inset-0 vayu-scrim-sunset" aria-hidden="true" />
@@ -330,13 +329,11 @@ export function LivingEcosystemLanding() {
           </div>
         </section>
 
-        <NightMapSection onReportHere={() => handleJump('report-flow')} />
-        <DashboardShowcase reducedMotion={true} />
+        <ProblemSection reducedMotion={true} />
+        <RealmsSection reducedMotion={true} />
         <ClosingSunrise
           reportOpen={reportOpen}
           setReportOpen={setReportOpen}
-          trackOpen={trackOpen}
-          setTrackOpen={setTrackOpen}
           onJump={handleJump}
         />
         <AirtraceFooter />
@@ -362,16 +359,16 @@ export function LivingEcosystemLanding() {
         style={{ height: prefs.isMobile ? '520vh' : '740vh' }}
       >
         <div className="sticky top-0 h-[100svh] w-full overflow-hidden bg-[#04251f]">
-          {/* Instant photorealistic poster shown immediately before WebGL mounts */}
+          {/* Instant photorealistic sunset poster shown immediately before WebGL mounts */}
           <img
-            src="/landing/poster-pond.jpg"
-            alt="Deep jade koi pond with lily pads and dappled sunlight"
+            src="/landing/poster-sunset.jpg"
+            alt="Mumbai waterfront skyline and sea bridge at golden hour"
             className={`absolute inset-0 w-full h-full object-cover object-[72%_50%] sm:object-center transition-opacity duration-500 ${
               webglReady && showWebgl ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
           />
 
-          {/* Shared GLSL Photorealistic Shader Canvas (real pond ripples + sun shimmer + locked sunset→night time-lapse) */}
+          {/* Single shared GLSL waterfront canvas: golden hour -> blue hour -> midnight */}
           {showWebgl && (
             <PhotorealEcosystemCanvas
               progressRef={progressRef}
@@ -393,7 +390,8 @@ export function LivingEcosystemLanding() {
               <h1 className="vayu-hero-title vayu-serif break-words">
                 Notice a change?
                 <br />
-                <span className="vayu-serif-italic">Report it here.</span>
+                <span className="vayu-serif-italic vayu-accent">Report</span>{' '}
+                <span className="vayu-serif-italic">it here.</span>
               </h1>
               <p className="text-[16px] sm:text-[20px] text-[#F5F5ED]/92 mt-5 sm:mt-6 w-full max-w-[440px] leading-snug">
                 Report pollution near you and follow the response from first alert to action.
@@ -402,19 +400,18 @@ export function LivingEcosystemLanding() {
                 <button
                   type="button"
                   onClick={() => handleJump('report-flow')}
-                  className="vayu-btn-peach px-6 py-3 min-h-[44px] text-[15px] inline-flex items-center gap-2 cursor-pointer"
+                  className="vayu-btn-sunset px-6 py-3 min-h-[44px] text-[15px] inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <span>Report an issue</span>
+                  <span>Report Incident</span>
                   <span aria-hidden="true">↗</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleJump('track')}
+                <Link
+                  href="/cases"
                   className="min-h-[44px] text-[15px] text-[#F5F5ED] hover:text-[#FFAB79] transition-colors inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <span>Track a report</span>
+                  <span>Track Report</span>
                   <span aria-hidden="true">→</span>
-                </button>
+                </Link>
               </div>
             </div>
 
@@ -621,18 +618,16 @@ export function LivingEcosystemLanding() {
       <div id="explore-environment" className="sr-only" aria-hidden="true" />
       <div id="how-it-works" className="sr-only" aria-hidden="true" />
 
-      {/* MOMENT 05 · NIGHTFALL — REAL INTERACTIVE MAP & PUBLIC OBSERVATIONS */}
-      <NightMapSection onReportHere={() => handleJump('report-flow')} />
+      {/* MOMENT 05 · 01 — THE PROBLEM: scattered evidence converges into one case */}
+      <ProblemSection />
 
-      {/* MOMENT 06 · INTERACTIVE DASHBOARD SHOWCASE */}
-      <DashboardShowcase reducedMotion={prefs.reducedMotion} />
+      {/* MOMENT 06 · 03 — THREE REALMS: air, water and land in one system */}
+      <RealmsSection reducedMotion={prefs.reducedMotion} />
 
-      {/* MOMENT 07 · SUNRISE, REAL REPORTING, TRACKING & FOOTER */}
+      {/* MOMENT 07 · SUNRISE, REAL REPORTING, CLOSING CTA & FOOTER */}
       <ClosingSunrise
         reportOpen={reportOpen}
         setReportOpen={setReportOpen}
-        trackOpen={trackOpen}
-        setTrackOpen={setTrackOpen}
         onJump={handleJump}
       />
 
@@ -644,14 +639,10 @@ export function LivingEcosystemLanding() {
 function ClosingSunrise({
   reportOpen,
   setReportOpen,
-  trackOpen,
-  setTrackOpen,
   onJump,
 }: {
   reportOpen: boolean;
   setReportOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  trackOpen: boolean;
-  setTrackOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onJump: (id: string) => void;
 }) {
   return (
@@ -700,7 +691,7 @@ function ClosingSunrise({
       </div>
 
       {/* Integrated REAL Reporting Flow (#report-flow) */}
-      <div className="bg-[#1b412c]">
+      <div className="bg-[#07160f]">
         <div className="max-w-4xl mx-auto px-6 pt-10 flex items-center justify-between border-t border-white/10">
           <span className="text-xs uppercase tracking-[0.18em] text-[#d7e5d0] font-mono">
             Live Reporting Form
@@ -718,24 +709,7 @@ function ClosingSunrise({
         </div>
       </div>
 
-      {/* Integrated REAL Complaint Tracking (#track) */}
-      <div className="bg-[#143222]">
-        <div className="max-w-4xl mx-auto px-6 pt-10 flex items-center justify-between border-t border-white/10">
-          <span className="text-xs uppercase tracking-[0.18em] text-[#d7e5d0] font-mono">
-            Live Case Lookup
-          </span>
-          <button
-            type="button"
-            onClick={() => setTrackOpen((v) => !v)}
-            className="text-xs text-[#F5F5ED]/80 hover:text-white underline"
-          >
-            {trackOpen ? 'Collapse tracker' : 'Expand tracker'}
-          </button>
-        </div>
-        <div className={trackOpen ? 'block' : 'hidden'}>
-          <AirtraceTrackComplaint />
-        </div>
-      </div>
+      <CtaSection onJump={onJump} />
     </section>
   );
 }

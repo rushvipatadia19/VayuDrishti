@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import type { HotspotId } from './types';
 
 interface PhotorealEcosystemCanvasProps {
-  /** Normalized 0..1 continuous progress: Pond (0..0.16) -> Rise (0.16..0.38) -> Waterfront (0.38..0.54) -> Sunset..Night (0.54..1.0) */
+  /** Normalized 0..1 continuous progress. The waterfront scene is visible for the
+   *  ENTIRE journey: Golden hour hold (0..0.44) -> Blue hour (0.65..0.80) -> Night (0.72..1.0) */
   progressRef: React.MutableRefObject<number>;
   /** Active hotspot highlight in Scene 03 */
   activeHotspot: HotspotId | null;
@@ -21,14 +22,12 @@ const MAX_RIPPLES = 4;
 
 /**
  * Hybrid Cinematic GLSL Ecosystem Canvas (70% Photorealistic Cinema, 30% Immersive Motion).
- * Enhances our original, text-free photorealistic pond, sunset, and night assets with:
- * - Localized subtle swim/tail-fin wave breathing on all three real koi fish
- * - Gentle floating drift on the upper-right lily pads
- * - Real-time Voronoi caustic shimmer + crisp sunlit diamond glints + automatic ambient ripples
- * - Interactive multi-crest pointer/click/tap water refraction ripples
- * - Continuous vertical pond-to-sky camera rise with misty meniscus horizon reveal
+ * Opens directly on the Mumbai waterfront (skyline + sea bridge) and carries it continuously
+ * through golden hour -> blue hour -> midnight as the page scrolls. Adds:
+ * - A slow, time-based "breathing" zoom/pan so the opening frame never reads as a static photo
+ * - Real-time Voronoi-free ambient water ripple physics (pointer/click/tap + periodic ambient ripple)
  * - Drifting volumetric FBM clouds, subtle banyan foliage breeze sway, gliding distant birds
- * - Tripod-locked golden hour → blue hour → midnight time-lapse with twinkling city lights & bay shimmer
+ * - Tripod-locked golden hour -> blue hour -> midnight time-lapse with twinkling city lights & bay shimmer
  */
 export function PhotorealEcosystemCanvas({
   progressRef,
@@ -78,7 +77,7 @@ export function PhotorealEcosystemCanvas({
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
     const loader = new THREE.TextureLoader();
-    let pondLoaded = false;
+    let sunsetLoaded = false;
     let disposed = false;
 
     const loadTex = (
@@ -107,19 +106,19 @@ export function PhotorealEcosystemCanvas({
       return tex;
     };
 
-    const texPond = loadTex(
-      '/landing/poster-pond.jpg',
+    // NOTE: if poster-sunset.jpg's pixel aspect ratio differs from 1344x756,
+    // update uTexAspect below to match (width / height) or the cover-mapping will
+    // letterbox/crop incorrectly.
+    const texSunset = loadTex(
+      '/landing/poster-sunset.jpg',
       () => {
-        pondLoaded = true;
-        uniforms.uPondReady.value = 1;
+        sunsetLoaded = true;
+        uniforms.uSunsetReady.value = 1;
       },
       () => {
         onFallbackRef.current?.();
       }
     );
-    const texSunset = loadTex('/landing/poster-sunset.jpg', () => {
-      uniforms.uSunsetReady.value = 1;
-    });
     const texNight = loadTex('/landing/poster-night.jpg', () => {
       uniforms.uNightReady.value = 1;
     });
@@ -139,10 +138,8 @@ export function PhotorealEcosystemCanvas({
       uTexAspect: { value: 1344 / 756 },
       uPointer: { value: new THREE.Vector2(0.5, 0.5) },
       uRipples: { value: ripples },
-      uTexPond: { value: texPond },
       uTexSunset: { value: texSunset },
       uTexNight: { value: texNight },
-      uPondReady: { value: 0 },
       uSunsetReady: { value: 0 },
       uNightReady: { value: 0 },
       uHotspotAir: { value: 0 },
@@ -167,10 +164,8 @@ export function PhotorealEcosystemCanvas({
         uniform float uTexAspect;
         uniform vec2 uPointer;
         uniform vec4 uRipples[4];
-        uniform sampler2D uTexPond;
         uniform sampler2D uTexSunset;
         uniform sampler2D uTexNight;
-        uniform float uPondReady;
         uniform float uSunsetReady;
         uniform float uNightReady;
         uniform float uHotspotAir;
@@ -178,7 +173,8 @@ export function PhotorealEcosystemCanvas({
         uniform float uHotspotWaste;
         varying vec2 vUv;
 
-        // Aspect-preserving cover mapping with clamped portrait shift so koi stay visible on mobile without edge stretch
+        // Aspect-preserving cover mapping with clamped portrait shift so the skyline/bridge
+        // stay visible on mobile without edge stretch
         vec2 coverUv(vec2 uv, float zoom, vec2 pan, float portraitBias) {
           float viewAspect = uResolution.x / max(uResolution.y, 1.0);
           vec2 s = vec2(1.0);
@@ -219,25 +215,6 @@ export function PhotorealEcosystemCanvas({
           return v;
         }
 
-        // Sharp subtle caustic web shimmer matching natural sunlight refraction
-        float caustic(vec2 p, float t) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          float d1 = 8.0;
-          float d2 = 8.0;
-          for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-              vec2 nb = vec2(float(x), float(y));
-              vec2 rnd = fract(sin(vec2(dot(i + nb, vec2(127.1, 311.7)), dot(i + nb, vec2(269.5, 183.3)))) * 43758.5453);
-              vec2 pt = 0.5 + 0.42 * sin(t * 0.58 + 6.2831 * rnd);
-              float d = length(nb + pt - f);
-              if (d < d1) { d2 = d1; d1 = d; }
-              else if (d < d2) { d2 = d; }
-            }
-          }
-          return exp(-(d2 - d1) * 16.0);
-        }
-
         // Subtle curved silhouette bird flying slowly across the horizon
         float distantBird(vec2 uv, vec2 center, float scale, float flap) {
           vec2 p = (uv - center) / scale;
@@ -252,36 +229,26 @@ export function PhotorealEcosystemCanvas({
           vec2 par = (uPointer - 0.5) * -0.012;
           float viewAspect = uResolution.x / max(uResolution.y, 1.0);
 
-          // Continuous rise transition progress: 0.16 -> 0.38
-          float riseT = smoothstep(0.16, 0.38, uProgress);
+          // --- SLOW "BREATHING" DRIFT so the opening frame is never a dead-static photo ---
+          // Time-based (not scroll-based), so it keeps feeling alive even if the visitor pauses.
+          float breathZoom = 0.015 * sin(uTime * 0.045);
+          vec2 breathPan = vec2(0.012 * sin(uTime * 0.035), 0.007 * cos(uTime * 0.028));
 
-          // --- SCENE 01: LIVING KOI POND ---
-          // Camera subtly tilts/pushes downward into the water surface as we rise out of the pond
-          float pondZoom = 1.02 + riseT * 0.22;
-          vec2 pondPan = par + vec2(0.0, -riseT * 0.16);
-          vec2 pUv = coverUv(vUv, pondZoom, pondPan, 0.22);
+          // --- MUMBAI WATERFRONT: visible from scroll position 0, golden hour -> blue hour -> night ---
+          float shoreZoom = 1.035 + smoothstep(0.45, 0.98, uProgress) * 0.035 + breathZoom;
+          vec2 shorePan = par * 0.55 + breathPan;
+          vec2 sUv = coverUv(vUv, shoreZoom, shorePan, 0.08);
 
-          // Localized subtle fish swim-wave & breathing distortion on the 3 real koi (keeps background rocks steady!)
-          vec2 fishOffset = vec2(0.0);
-          float mIvory = smoothstep(0.16, 0.03, length((pUv - vec2(0.59, 0.67)) * vec2(1.4, 0.85)));
-          fishOffset += vec2(sin(uTime * 1.45 + pUv.y * 28.0) * 0.0026, sin(uTime * 0.72) * 0.0014) * mIvory;
+          // Gentle live breeze sway in the upper-left banyan canopy
+          float canopyMask = smoothstep(0.42, 0.08, vUv.x) * smoothstep(0.48, 0.92, vUv.y);
+          vec2 leafSway = vec2(sin(uTime * 0.85 + vUv.y * 9.0) * 0.0022, cos(uTime * 0.65 + vUv.x * 7.0) * 0.0014) * canopyMask;
 
-          float mVerm = smoothstep(0.12, 0.025, length((pUv - vec2(0.62, 0.38)) * vec2(1.15, 1.15)));
-          fishOffset += vec2(sin(uTime * 1.85 + pUv.x * 24.0 + 1.4) * 0.0022, cos(uTime * 0.92 + 0.8) * 0.0014) * mVerm;
-
-          float mKohaku = smoothstep(0.20, 0.04, length((pUv - vec2(0.81, 0.32)) * vec2(1.25, 0.82)));
-          fishOffset += vec2(sin(uTime * 1.15 + pUv.y * 22.0 + 2.6) * 0.0032, sin(uTime * 0.60 + 2.0) * 0.0016) * mKohaku;
-
-          // Subtle gentle floating drift on upper-right lily pads
-          float mLily = smoothstep(0.26, 0.06, length(pUv - vec2(0.86, 0.87)));
-          vec2 lilyDrift = vec2(sin(uTime * 0.42) * 0.0022, cos(uTime * 0.36) * 0.0016) * mLily;
-
-          // Calm water ambient micro-undulation (stronger on right sunlit side)
-          float rightMask = smoothstep(0.32, 0.74, vUv.x);
-          vec2 ambientWater = vec2(
-            sin(pUv.y * 16.0 + uTime * 0.62) * 0.0013 + sin(pUv.x * 11.0 - uTime * 0.42) * 0.0008,
-            cos(pUv.x * 14.0 + uTime * 0.54) * 0.0012
-          ) * (0.3 + 0.7 * rightMask);
+          // Live gentle bay waves below horizon (y ≈ 0.50)
+          float bayWater = smoothstep(0.515, 0.465, vUv.y);
+          vec2 bayWave = vec2(
+            sin(sUv.y * 88.0 + uTime * 1.25) * 0.0022 + sin(sUv.x * 42.0 - uTime * 0.7) * 0.0009,
+            cos(sUv.x * 52.0 - uTime * 0.82) * 0.0008
+          ) * bayWater;
 
           // Interactive multi-crest ripples (pointer move / click / tap + gentle periodic ambient ripple)
           vec2 rippleDisp = vec2(0.0);
@@ -303,41 +270,11 @@ export function PhotorealEcosystemCanvas({
             }
           }
 
-          vec2 pondSample = clamp(pUv + ambientWater + fishOffset + lilyDrift + rippleDisp, 0.002, 0.998);
-          vec3 pondCol = texture2D(uTexPond, pondSample).rgb;
-
-          // Subtle dancing caustic filaments & sparkling sunlight diamond glints
-          float cWeb = caustic(pUv * 8.5 + vec2(uTime * 0.05, -uTime * 0.03), uTime);
-          float glintZone = smoothstep(0.62, 0.98, vUv.x) * smoothstep(0.10, 0.85, vUv.y);
-          float sparkleNoise = noise(pUv * 36.0 + vec2(uTime * 0.45, -uTime * 0.28));
-          float sparkle = pow(max(0.0, sparkleNoise), 11.0) * glintZone;
-
-          pondCol += vec3(0.42, 0.78, 0.56) * cWeb * rightMask * 0.09 * uPondReady;
-          pondCol += vec3(0.48, 0.86, 0.68) * rippleHighlight * uPondReady;
-          pondCol += vec3(1.0, 0.97, 0.86) * sparkle * 0.65 * uPondReady;
-
-          // --- SCENES 03 & 04: MUMBAI WATERFRONT (DAYLIGHT -> GOLDEN SUNSET -> DUSK -> NIGHT) ---
-          // As we rise from pond, skyline descends gently into place from above with natural depth
-          float shoreZoom = 1.07 - riseT * 0.035 + smoothstep(0.45, 0.98, uProgress) * 0.035;
-          vec2 shorePan = par * 0.55 + vec2(0.0, (1.0 - riseT) * 0.14);
-          vec2 sUv = coverUv(vUv, shoreZoom, shorePan, 0.08);
-
-          // Gentle live breeze sway in the upper-left banyan canopy
-          float canopyMask = smoothstep(0.42, 0.08, vUv.x) * smoothstep(0.48, 0.92, vUv.y);
-          vec2 leafSway = vec2(sin(uTime * 0.85 + vUv.y * 9.0) * 0.0022, cos(uTime * 0.65 + vUv.x * 7.0) * 0.0014) * canopyMask;
-
-          // Live gentle bay waves below horizon (y ≈ 0.50)
-          float bayWater = smoothstep(0.515, 0.465, vUv.y);
-          vec2 bayWave = vec2(
-            sin(sUv.y * 88.0 + uTime * 1.25) * 0.0022 + sin(sUv.x * 42.0 - uTime * 0.7) * 0.0009,
-            cos(sUv.x * 52.0 - uTime * 0.82) * 0.0008
-          ) * bayWater;
-
           vec2 shoreSample = clamp(sUv + leafSway + bayWave + rippleDisp * bayWater * 0.65, 0.002, 0.998);
-          vec3 sunsetCol = mix(pondCol, texture2D(uTexSunset, shoreSample).rgb, uSunsetReady);
+          vec3 sunsetCol = mix(vec3(0.03, 0.05, 0.05), texture2D(uTexSunset, shoreSample).rgb, uSunsetReady);
           vec3 nightCol = mix(sunsetCol, texture2D(uTexNight, shoreSample).rgb, uNightReady);
 
-          // Smooth daylight afternoon grading during Scene 03 (0.32 -> 0.54)
+          // Smooth daylight afternoon grading as the visitor holds on the opening/explore scenes (0 -> 0.44)
           float dayGrade = 1.0 - smoothstep(0.44, 0.63, uProgress);
           vec3 afternoonCol = mix(
             sunsetCol,
@@ -367,6 +304,9 @@ export function PhotorealEcosystemCanvas({
           float glintWave = pow(max(0.0, sin(sUv.y * 115.0 + uTime * 1.95) * cos(sUv.x * 58.0 - uTime * 1.0)), 4.5);
           shoreCol += vec3(1.0, 0.78, 0.52) * sunReflCol * bayWater * glintWave * (1.0 - nightMix) * 0.24;
 
+          // Soft white-blue highlight where pointer/tap ripples cross the bay water
+          shoreCol += vec3(0.82, 0.92, 0.95) * rippleHighlight * bayWater * 0.6;
+
           // 3 tiny graceful distant gliding birds in the sunlit sky
           if (nightMix < 0.7) {
             float bMask = 0.0;
@@ -385,18 +325,7 @@ export function PhotorealEcosystemCanvas({
           shoreCol += vec3(0.10, 0.42, 0.36) * uHotspotWater * bayWater * (0.14 + rippleHighlight * 0.5);
           shoreCol += vec3(0.45, 0.28, 0.14) * uHotspotWaste * smoothstep(0.32, 0.04, vUv.y) * smoothstep(0.62, 0.12, vUv.x) * 0.24;
 
-          // --- CONTINUOUS VERTICAL SURFACE-RISE TRANSITION (replaces flat crossfade!) ---
-          // A soft misty water-horizon meniscus lifts smoothly across the viewport as we rise above the pond
-          float horizonEdge = mix(-0.18, 1.18, riseT);
-          float riseWipe = smoothstep(horizonEdge - 0.24, horizonEdge + 0.14, vUv.y);
-          // Blend vertical lift wipe with natural atmospheric mist band so there is ZERO hard cut!
-          float blendMask = clamp(mix(riseT, 1.0 - riseWipe, 0.52), 0.0, 1.0);
-          float mistBand = exp(-pow((vUv.y - (1.0 - riseT)) * 5.2, 2.0)) * sin(riseT * 3.14159) * 0.28;
-
-          vec3 finalCol = mix(pondCol, shoreCol, blendMask);
-          finalCol = mix(finalCol, vec3(0.76, 0.84, 0.82), mistBand);
-
-          gl_FragColor = vec4(finalCol, 1.0);
+          gl_FragColor = vec4(shoreCol, 1.0);
         }
       `,
     });
@@ -429,6 +358,10 @@ export function PhotorealEcosystemCanvas({
       t instanceof HTMLElement &&
       Boolean(t.closest('button, a, input, textarea, select, [role="dialog"], [role="tablist"], .leaflet-container'));
 
+    // Ripples stay active through golden hour, blue hour, and into dusk — only switched off
+    // once the scene is fully night (ripples on dark water read oddly past this point).
+    const RIPPLE_ACTIVE_UNTIL = 0.9;
+
     const onPointerMove = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -437,7 +370,7 @@ export function PhotorealEcosystemCanvas({
           Math.max(0, Math.min(1, 1.0 - (e.clientY - rect.top) / rect.height))
         );
       }
-      if (progressRef.current > 0.54 || isInteractiveTarget(e.target)) return;
+      if (progressRef.current > RIPPLE_ACTIVE_UNTIL || isInteractiveTarget(e.target)) return;
       const now = performance.now();
       if (now - lastMoveTime > 150 && Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 28) {
         lastMoveTime = now;
@@ -448,7 +381,7 @@ export function PhotorealEcosystemCanvas({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (progressRef.current > 0.54 || isInteractiveTarget(e.target)) return;
+      if (progressRef.current > RIPPLE_ACTIVE_UNTIL || isInteractiveTarget(e.target)) return;
       addRippleClient(e.clientX, e.clientY, 0.90);
     };
 
@@ -492,7 +425,7 @@ export function PhotorealEcosystemCanvas({
       if (!pausedRef.current) {
         elapsedTime += dt;
 
-        // Gentle autonomous ambient pond ripple every ~4.6s so the hero always feels alive!
+        // Gentle autonomous ambient ripple every ~4.6s so the opening scene always feels alive!
         if (progressRef.current < 0.25 && elapsedTime - lastAmbientRipple > 4.6) {
           lastAmbientRipple = elapsedTime;
           addRipple(0.73 + Math.sin(elapsedTime) * 0.04, 0.48 + Math.cos(elapsedTime * 0.7) * 0.04, 0.52);
@@ -514,7 +447,7 @@ export function PhotorealEcosystemCanvas({
 
       renderer.render(scene, camera);
 
-      if (!readySent && pondLoaded) {
+      if (!readySent && sunsetLoaded) {
         readySent = true;
         onReadyRef.current?.();
       }
@@ -530,7 +463,6 @@ export function PhotorealEcosystemCanvas({
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisChange);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      texPond.dispose();
       texSunset.dispose();
       texNight.dispose();
       quadGeo.dispose();
